@@ -152,13 +152,15 @@ static void process_self_test(void) {
             __asm__ volatile("hlt" ::: "memory");
     } while (wait_result == DNL_PROCESS_WAIT_RUNNING);
 
-    if (wait_result != 0 || exit_status != 42 || !process_test_terminated)
+    if (wait_result != 0 || exit_status != 42)
         kernel_test_halt("Process: parent wait/exit status failed");
 
     while (scheduler_completed_count() < 8u)
         __asm__ volatile("hlt" ::: "memory");
     while (scheduler_reaped_count() < scheduler_task_count())
         __asm__ volatile("hlt" ::: "memory");
+    if (!process_test_terminated)
+        kernel_test_halt("Process: controller did not finish termination");
 
     serial_write("Process: parent/child wait and reaping passed\n");
 }
