@@ -16,6 +16,7 @@
 #include "gpu/scheduler.h"
 #include "sync/wait_queue.h"
 #include "sync/mutex.h"
+#include "kernel/object.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -105,6 +106,58 @@ static void screen_boot_message(const dnl_framebuffer_t *fb) {
     draw_text(fb, 32, 32, "DEF-NOT-LINUX", 0x00ffffff, scale);
     draw_text(fb, 32, 32 + 12 * scale, "BOOTED", 0x0000ff80, scale);
     draw_text(fb, 32, 32 + 25 * scale, "STATUS: READY", 0x00ffffff, scale);
+}
+
+
+typedef struct {
+    dnl_kernel_object_t base;
+    uint64_t marker;
+} object_test_t;
+
+static uint32_t object_test_destroyed;
+
+static void object_test_destroy(dnl_kernel_object_t *base) {
+    (void)base;
+    ++object_test_destroyed;
+}
+
+static void kernel_object_self_test(void) {
+    object_test_t object;
+    dnl_handle_table_t first, second;
+    uint32_t handle = 0, duplicate = 0;
+    object_test_destroyed = 0;
+    object.marker = 0x444e4c4f424a4543ull;
+    dnl_object_init(&object.base, DNL_OBJECT_EVENT, object_test_destroy);
+    dnl_handle_table_init(&first);
+    dnl_handle_table_init(&second);
+    if (dnl_handle_install(&first, &object.base,
+            DNL_OBJECT_RIGHT_READ | DNL_OBJECT_RIGHT_WAIT |
+            DNL_OBJECT_RIGHT_DUP, &handle) != 0 ||
+        object.base.references != 2u)
+        kernel_test_halt("Objects: handle installation failed");
+    dnl_kernel_object_t *looked_up = dnl_handle_lookup_ref(
+        &first, handle, DNL_OBJECT_EVENT, DNL_OBJECT_RIGHT_WAIT);
+    if (looked_up != &object.base || object.base.references != 3u)
+        kernel_test_halt("Objects: typed lookup/reference failed");
+    dnl_object_put(looked_up);
+    if (dnl_handle_duplicate(&first, &second, handle,
+            DNL_OBJECT_RIGHT_READ, &duplicate) != 0 ||
+        object.base.references != 3u)
+        kernel_test_halt("Objects: restricted handle duplication failed");
+    if (dnl_handle_lookup_ref(&second, duplicate, DNL_OBJECT_EVENT,
+            DNL_OBJECT_RIGHT_WRITE) != 0)
+        kernel_test_halt("Objects: handle rights were not enforced");
+    if (dnl_handle_close(&first, handle) != 0 ||
+        dnl_handle_close(&first, handle) == 0 ||
+        dnl_handle_lookup_ref(&first, handle, DNL_OBJECT_NONE, 0) != 0)
+        kernel_test_halt("Objects: stale handle was accepted");
+    dnl_handle_table_close_all(&second);
+    if (object.base.references != 1u || object_test_destroyed != 0)
+        kernel_test_halt("Objects: reference accounting failed");
+    dnl_object_put(&object.base);
+    if (object_test_destroyed != 1u)
+        kernel_test_halt("Objects: finalizer did not run exactly once");
+    serial_write("Kernel objects: references, typed handles, rights, duplication, stale-handle rejection and finalization passed\\n");
 }
 
 static _Noreturn void kernel_test_halt(const char *reason);
@@ -488,6 +541,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     if (pmm_free_pages() == 0)
         kernel_test_halt("PMM: no usable physical pages");
     memory_self_test();
+    kernel_object_self_test();
 
     /* Load the runtime GDT/TSS before installing IST-backed exception gates. */
     gdt_init();
