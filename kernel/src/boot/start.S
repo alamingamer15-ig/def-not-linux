@@ -133,4 +133,5 @@ page_directory_3: .skip 4096
 .balign 16
 boot_stack:
     .skip 65536
+ .global boot_stack_top
 boot_stack_top:
