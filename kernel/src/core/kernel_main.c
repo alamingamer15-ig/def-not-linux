@@ -201,7 +201,8 @@ static void kernel_backend_self_test(void) {
     dnl_rwlock_write_lock(&rw);
     dnl_rwlock_write_unlock(&rw);
 
-    dnl_timer_init(&backend_test_timer);
+    if (dnl_timer_init(&backend_test_timer) != 0)
+        kernel_test_halt("Backend: timer registration failed");
     if (dnl_timer_arm(&backend_test_timer, 2u) != 0)
         kernel_test_halt("Backend: timer arm failed");
     dnl_timer_tick(scheduler_ticks() + 2u);
@@ -211,6 +212,7 @@ static void kernel_backend_self_test(void) {
         kernel_test_halt("Backend: timer expiry/wait failed");
     if (dnl_timer_cancel(&backend_test_timer) != 0)
         kernel_test_halt("Backend: timer cancel failed");
+    dnl_object_put(&backend_test_timer.object);
 
     serial_write("Backend: events, IPC ports, timers, spinlocks and rwlocks passed\\n");
 }
