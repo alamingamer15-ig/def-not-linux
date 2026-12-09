@@ -85,7 +85,7 @@ void heap_init(void) {
     first->free_previous = 0;
     first->free_next = 0;
     bin_insert(first);
-    free_bytes = DNL_HEAP_CAPACITY - sizeof(heap_block_t);
+    free_bytes = DNL_HEAP_CAPACITY;
     used_bytes = 0;
     heap_ready = 1;
     irq_restore(flags);
@@ -185,7 +185,6 @@ int kfree(void *pointer) {
         bin_remove(next);
         const uint64_t next_size = block_size(next);
         block->size_flags = size + next_size;
-        free_bytes += sizeof(heap_block_t);
         size += next_size;
     }
 
@@ -196,7 +195,6 @@ int kfree(void *pointer) {
             !(previous->size_flags & HEAP_ALLOCATED)) {
             bin_remove(previous);
             previous->size_flags = block_size(previous) + size;
-            free_bytes += sizeof(heap_block_t);
             block = previous;
             size = block_size(block);
         }
