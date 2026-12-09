@@ -17,6 +17,11 @@
 #include "sync/wait_queue.h"
 #include "sync/mutex.h"
 #include "kernel/object.h"
+#include "ipc/event.h"
+#include "ipc/port.h"
+#include "time/timer.h"
+#include "sync/spinlock.h"
+#include "sync/rwlock.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -158,6 +163,56 @@ static void kernel_object_self_test(void) {
     if (object_test_destroyed != 1u)
         kernel_test_halt("Objects: finalizer did not run exactly once");
     serial_write("Kernel objects: references, typed handles, rights, duplication, stale-handle rejection and finalization passed\n");
+}
+
+
+static dnl_timer_t backend_test_timer;
+
+static void kernel_backend_self_test(void) {
+    dnl_event_t event;
+    dnl_port_t port;
+    dnl_message_t sent = { .type = 0x42u, .length = 4u,
+                           .data = { 'T', 'E', 'S', 'T' } };
+    dnl_message_t received = {0};
+    dnl_spinlock_t spin;
+    dnl_rwlock_t rw;
+
+    dnl_event_init(&event, 0, 1);
+    if (dnl_event_wait(&event) != 0 || event.signaled != 0u)
+        kernel_test_halt("Backend: auto-reset event failed");
+    if (dnl_event_signal(&event) != 0 ||
+        dnl_event_wait(&event) != 0 ||
+        dnl_event_reset(&event) != 0)
+        kernel_test_halt("Backend: event signal/reset failed");
+
+    dnl_port_init(&port);
+    if (dnl_port_send(&port, &sent) != 0 ||
+        dnl_port_receive(&port, &received) != 0 ||
+        received.type != sent.type || received.length != sent.length ||
+        received.data[0] != 'T' || received.data[3] != 'T')
+        kernel_test_halt("Backend: IPC port message transfer failed");
+
+    dnl_spinlock_init(&spin);
+    uint64_t irq_flags = dnl_spin_lock_irqsave(&spin);
+    dnl_spin_unlock_irqrestore(&spin, irq_flags);
+    dnl_rwlock_init(&rw);
+    dnl_rwlock_read_lock(&rw);
+    dnl_rwlock_read_unlock(&rw);
+    dnl_rwlock_write_lock(&rw);
+    dnl_rwlock_write_unlock(&rw);
+
+    dnl_timer_init(&backend_test_timer);
+    if (dnl_timer_arm(&backend_test_timer, 2u) != 0)
+        kernel_test_halt("Backend: timer arm failed");
+    dnl_timer_tick(scheduler_ticks() + 2u);
+    if (dnl_timer_wait(&backend_test_timer) != 0 ||
+        backend_test_timer.armed != 0u ||
+        backend_test_timer.expired != 1u)
+        kernel_test_halt("Backend: timer expiry/wait failed");
+    if (dnl_timer_cancel(&backend_test_timer) != 0)
+        kernel_test_halt("Backend: timer cancel failed");
+
+    serial_write("Backend: events, IPC ports, timers, spinlocks and rwlocks passed\\n");
 }
 
 static _Noreturn void kernel_test_halt(const char *reason);
@@ -542,6 +597,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
         kernel_test_halt("PMM: no usable physical pages");
     memory_self_test();
     kernel_object_self_test();
+    kernel_backend_self_test();
 
     /* Load the runtime GDT/TSS before installing IST-backed exception gates. */
     gdt_init();
