@@ -2,6 +2,7 @@
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/gdt.h"
 #include "proc/process.h"
+#include "exec/elf64.h"
 #include "arch/x86_64/user_mode.h"
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/pit.h"
@@ -129,23 +130,121 @@ static void process_test_controller(void *argument) {
     process_test_terminated = 1;
 }
 
+
+typedef struct __attribute__((packed)) {
+    uint8_t ident[16];
+    uint16_t type;
+    uint16_t machine;
+    uint32_t version;
+    uint64_t entry;
+    uint64_t phoff;
+    uint64_t shoff;
+    uint32_t flags;
+    uint16_t ehsize;
+    uint16_t phentsize;
+    uint16_t phnum;
+    uint16_t shentsize;
+    uint16_t shnum;
+    uint16_t shstrndx;
+} process_test_elf_header_t;
+
+typedef struct __attribute__((packed)) {
+    uint32_t type;
+    uint32_t flags;
+    uint64_t offset;
+    uint64_t vaddr;
+    uint64_t paddr;
+    uint64_t filesz;
+    uint64_t memsz;
+    uint64_t align;
+} process_test_elf_phdr_t;
+
+static uint8_t process_test_elf_image[0x2000];
+
+static uint64_t build_process_test_elf(void) {
+    for (uint32_t i = 0; i < sizeof(process_test_elf_image); ++i)
+        process_test_elf_image[i] = 0;
+
+    process_test_elf_header_t *header =
+        (process_test_elf_header_t *)process_test_elf_image;
+    header->ident[0] = 0x7f;
+    header->ident[1] = 'E';
+    header->ident[2] = 'L';
+    header->ident[3] = 'F';
+    header->ident[4] = 2;
+    header->ident[5] = 1;
+    header->ident[6] = 1;
+    header->type = 2;
+    header->machine = 62;
+    header->version = 1;
+    header->entry = DNL_USER_VIRTUAL_BASE;
+    header->phoff = sizeof(*header);
+    header->ehsize = sizeof(*header);
+    header->phentsize = sizeof(process_test_elf_phdr_t);
+    header->phnum = 2;
+
+    process_test_elf_phdr_t *program =
+        (process_test_elf_phdr_t *)(process_test_elf_image + header->phoff);
+    program[0].type = 1;
+    program[0].flags = DNL_ELF64_PF_R | DNL_ELF64_PF_X;
+    program[0].offset = 0x1000;
+    program[0].vaddr = DNL_USER_VIRTUAL_BASE;
+    program[0].filesz =
+        (uint64_t)(uintptr_t)dnl_user_test_end -
+        (uint64_t)(uintptr_t)dnl_user_test_start;
+    program[0].memsz = DNL_PAGE_SIZE;
+    program[0].align = DNL_PAGE_SIZE;
+
+    program[1].type = 1;
+    program[1].flags = DNL_ELF64_PF_R | DNL_ELF64_PF_W;
+    program[1].offset = 0x2000;
+    program[1].vaddr = DNL_USER_VIRTUAL_BASE + DNL_PAGE_SIZE;
+    program[1].filesz = 0;
+    program[1].memsz = DNL_PAGE_SIZE;
+    program[1].align = DNL_PAGE_SIZE;
+
+    const uint64_t code_size = program[0].filesz;
+    for (uint64_t i = 0; i < code_size; ++i)
+        process_test_elf_image[0x1000 + i] = dnl_user_test_start[i];
+    return sizeof(process_test_elf_image);
+}
+
 static void process_self_test(void) {
     process_test_terminated = 0;
     if (process_init() != 0)
         kernel_test_halt("Process: initialization failed");
 
-    const uintptr_t image_size =
-        (uintptr_t)dnl_user_test_end - (uintptr_t)dnl_user_test_start;
+    const uint64_t image_size = build_process_test_elf();
+    process_test_elf_header_t *header =
+        (process_test_elf_header_t *)process_test_elf_image;
+    process_test_elf_phdr_t *program =
+        (process_test_elf_phdr_t *)(process_test_elf_image + header->phoff);
+
+    const uint8_t saved_magic = process_test_elf_image[0];
+    process_test_elf_image[0] = 0;
     uint64_t invalid_pid = 0;
-    if (process_create_user(0, dnl_user_test_start, image_size,
+    if (elf64_load_process(DNL_PROCESS_KERNEL_PID, process_test_elf_image,
+            image_size, DNL_TASK_PRIORITY_NORMAL, &invalid_pid) == 0)
+        kernel_test_halt("ELF: malformed magic was accepted");
+    process_test_elf_image[0] = saved_magic;
+
+    const uint32_t saved_flags = program[0].flags;
+    program[0].flags = DNL_ELF64_PF_R | DNL_ELF64_PF_W | DNL_ELF64_PF_X;
+    if (elf64_load_process(DNL_PROCESS_KERNEL_PID, process_test_elf_image,
+            image_size, DNL_TASK_PRIORITY_NORMAL, &invalid_pid) == 0)
+        kernel_test_halt("ELF: writable executable segment was accepted");
+    program[0].flags = saved_flags;
+
+    if (elf64_load_process(0, process_test_elf_image, image_size,
             DNL_TASK_PRIORITY_NORMAL, &invalid_pid) == 0)
-        kernel_test_halt("Process: parentless process was accepted");
+        kernel_test_halt("ELF: parentless process was accepted");
 
     uint64_t pid = 0;
-    if (process_create_user(DNL_PROCESS_KERNEL_PID, dnl_user_test_start,
+    if (elf64_load_process(DNL_PROCESS_KERNEL_PID, process_test_elf_image,
             image_size, DNL_TASK_PRIORITY_NORMAL, &pid) != 0)
-        kernel_test_halt("Process: user process creation failed");
+        kernel_test_halt("ELF: validated executable load failed");
 
+    serial_write("ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed\\n");
     if (scheduler_create_task(process_test_controller, (void *)(uintptr_t)pid,
             DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
         kernel_test_halt("Process: controller task creation failed");
@@ -172,7 +271,7 @@ static void process_self_test(void) {
     if (!process_test_terminated)
         kernel_test_halt("Process: controller did not finish termination");
 
-    serial_write("Process: parent/child wait and reaping passed\n");
+    serial_write("Process: parent/child wait and reaping passed\\n");
 }
 
 static volatile uint64_t scheduler_test_a;
