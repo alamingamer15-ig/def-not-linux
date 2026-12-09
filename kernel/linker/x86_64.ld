@@ -17,17 +17,17 @@ SECTIONS
 {
     . = KERNEL_VIRTUAL_BASE;
 
-    .limine_requests_start : ALIGN(8)
+    .limine_requests_start ALIGN(8) :
         AT(ADDR(.limine_requests_start) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
         KEEP(*(.limine_requests_start))
     } :requests
 
-    .limine_requests : ALIGN(8)
+    .limine_requests ALIGN(8) :
         AT(ADDR(.limine_requests) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
         KEEP(*(.limine_requests))
     } :requests
 
-    .limine_requests_end : ALIGN(8)
+    .limine_requests_end ALIGN(8) :
         AT(ADDR(.limine_requests_end) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
         KEEP(*(.limine_requests_end))
     } :requests
@@ -45,11 +45,14 @@ SECTIONS
     . = ALIGN(0x1000);
     .data : AT(ADDR(.data) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
         *(.data .data.*)
+        *(.got .got.*)
     } :data
 
     .bss : AT(ADDR(.bss) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
+        __bss_start = .;
         *(COMMON)
         *(.bss .bss.*)
+        __bss_end = .;
     } :data
 
     /DISCARD/ : {
