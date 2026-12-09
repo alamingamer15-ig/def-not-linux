@@ -4,6 +4,7 @@
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/apic.h"
 #include "mm/pmm.h"
+#include "mm/heap.h"
 #include "mm/vmm.h"
 #include "sched/task.h"
 #include "cpu/scheduler.h"
@@ -177,6 +178,24 @@ static _Noreturn void kernel_test_halt(const char *reason) {
 }
 
 static void memory_self_test(void) {
+    uint8_t *heap_a = (uint8_t *)kmalloc(128);
+    uint8_t *heap_b = (uint8_t *)kcalloc(32, 4);
+    if (!heap_a || !heap_b)
+        kernel_test_halt("Heap: allocation failed");
+    for (uint32_t i = 0; i < 128; ++i)
+        heap_a[i] = (uint8_t)i;
+    uint8_t *heap_c = (uint8_t *)krealloc(heap_a, 512);
+    if (!heap_c)
+        kernel_test_halt("Heap: realloc failed");
+    for (uint32_t i = 0; i < 128; ++i)
+        if (heap_c[i] != (uint8_t)i)
+            kernel_test_halt("Heap: realloc data mismatch");
+    if (kfree(heap_b) != 0 || kfree(heap_c) != 0 ||
+        kfree(heap_c) == 0)
+        kernel_test_halt("Heap: free/double-free validation failed");
+    if (heap_used_bytes() != 0)
+        kernel_test_halt("Heap: coalescing/accounting failed");
+    serial_write("Heap: allocation/reallocation/coalescing passed\\n");
     const uint64_t page = pmm_alloc_page();
     if (!page || (page & 0xfffu))
         kernel_test_halt("PMM: allocation failed");
@@ -214,6 +233,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     screen_boot_message(info->framebuffer);
 
     pmm_init(info);
+    heap_init();
     vmm_init();
     if (pmm_free_pages() == 0)
         kernel_test_halt("PMM: no usable physical pages");
