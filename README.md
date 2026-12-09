@@ -43,6 +43,7 @@ kernel foundations beyond the initial boot path:
   builds an initial user stack.
 - **User-memory boundary:** checked user-range validation and
   `copy_from_user` / `copy_to_user` operations, with QEMU smoke-test coverage.
+- **Kernel objects and resources:** an initial typed kernel-object reference model and generation-tagged handle tables are present. Handles carry rights, lookups acquire references, duplication can only reduce rights, stale handles are rejected, and closing a table releases its owned references. The current handle table is a standalone backend primitive; it is not yet attached to process structures or exposed to userspace.
 - **Kernel heap:** an initial kernel heap allocator is present; it is not yet a
   dynamically expanding, production-grade allocator.
 
