@@ -8,6 +8,10 @@ Copyright 2026 (C) alamingamer15-ig or Alamin and contributors
 
 Code inspiration: Linux Kernel (at kernel.org or Linus's kernel repository)
 
+## Drivers
+Most of the drivers in the repo will most probably be from the Linux kernel
+Copyright (C) 1991 Linus Tourvalds, Linux kernel foundation and people who made the drivers
+
 ## Current direction
 - Architectures: x86_64, i686 (32-bit x86), and AArch64 (arm64). No ARMv7 target.
 - Kernel languages: C and assembly only.
