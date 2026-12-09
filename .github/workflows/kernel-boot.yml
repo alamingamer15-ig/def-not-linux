@@ -42,7 +42,15 @@ jobs:
           readelf -h build/kernel.elf | grep -q 'Advanced Micro Devices X86-64'
           readelf -h build/kernel-i686.elf | grep -q 'Intel 80386'
           readelf -h build/kernel-aarch64.elf | grep -q 'AArch64'
-          python3 -c "import struct; d=open('build/kernel-aarch64.img','rb').read(64); assert struct.unpack_from('<I',d,56)[0] == 0x644d5241; assert struct.unpack_from('<Q',d,16)[0] > 0"
+          python3 - <<'PY'
+          import struct
+          data = open('build/kernel-aarch64.img', 'rb').read(64)
+          text_offset, image_size = struct.unpack_from('<QQ', data, 8)
+          magic = struct.unpack_from('<I', data, 56)[0]
+          print(f'AArch64 Image: text_offset={text_offset:#x}, image_size={image_size:#x}, magic={magic:#010x}, file_size={__import__("os").path.getsize("build/kernel-aarch64.img"):#x}')
+          assert magic == 0x644d5241
+          assert image_size > 0
+          PY
       - name: Boot x86_64 BIOS and UEFI, i686 BIOS, and AArch64 virt
         run: |
           bash scripts/qemu-smoke-test.sh build/def-not-linux.iso
