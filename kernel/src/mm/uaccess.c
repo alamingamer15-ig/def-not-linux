@@ -1,21 +1,39 @@
 #include "mm/uaccess.h"
 #include "mm/pmm.h"
 
+static uint64_t irq_save(void) {
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    return flags;
+}
+
+static void irq_restore(uint64_t flags) {
+    if (flags & (1ull << 9))
+        __asm__ volatile("sti" ::: "memory");
+}
+
 static int copy_user_bytes(const dnl_address_space_t *space, uint64_t user_address,
                            void *kernel_buffer, size_t length, int to_user) {
     if (!length)
         return 0;
-    if (!space || !kernel_buffer ||
-        vmm_user_range_valid(space, user_address, (uint64_t)length,
-                             to_user) != 0)
+    if (!space || !kernel_buffer)
         return -1;
+
+    const uint64_t interrupt_flags = irq_save();
+    if (vmm_user_range_valid(space, user_address, (uint64_t)length,
+                             to_user) != 0) {
+        irq_restore(interrupt_flags);
+        return -1;
+    }
 
     size_t copied = 0;
     while (copied < length) {
         const uint64_t current = user_address + (uint64_t)copied;
         const uint64_t physical = vmm_address_space_translate(space, current);
-        if (!physical)
+        if (!physical) {
+            irq_restore(interrupt_flags);
             return -1;
+        }
 
         const size_t page_offset = (size_t)(current & (DNL_PAGE_SIZE - 1u));
         size_t chunk = (size_t)DNL_PAGE_SIZE - page_offset;
@@ -32,6 +50,8 @@ static int copy_user_bytes(const dnl_address_space_t *space, uint64_t user_addre
         }
         copied += chunk;
     }
+
+    irq_restore(interrupt_flags);
     return 0;
 }
 
