@@ -2,17 +2,17 @@ name: Kernel build and QEMU boot
 on:
   push:
     branches: [main]
-    paths: ['kernel/**', 'grub/**', 'scripts/**', 'Makefile', '.github/workflows/kernel-boot.yml']
+    paths: ['kernel/**', 'grub/**', 'scripts/**', 'Makefile', 'README.md', 'docs/**', '.github/workflows/kernel-boot.yml']
   pull_request:
-    paths: ['kernel/**', 'grub/**', 'scripts/**', 'Makefile', '.github/workflows/kernel-boot.yml']
+    paths: ['kernel/**', 'grub/**', 'scripts/**', 'Makefile', 'README.md', 'docs/**', '.github/workflows/kernel-boot.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build-and-boot:
-    name: Build x86_64 and x86 kernels; boot both in QEMU
+    name: Build x86_64, i686 and AArch64; boot all in QEMU
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -21,45 +21,48 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             gcc binutils make grub-pc-bin grub-efi-amd64-bin grub-common \
-            xorriso mtools qemu-system-x86 ovmf
+            xorriso mtools qemu-system-x86 qemu-system-arm ovmf \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
       - name: Clean previous build output
         run: make clean
-      - name: Build both kernel architectures and bootable ISOs
+      - name: Build all architecture targets and bootable outputs
         run: |
-          make kernel kernel-x86
+          make kernel kernel-i686 kernel-aarch64 image-aarch64
           if find kernel -type f \( -name '*.cpp' -o -name '*.hpp' \) | grep -q .; then
             echo "C++ source/header files are not allowed in this kernel." >&2
             exit 1
           fi
           grub-file --is-x86-multiboot2 build/kernel.elf
-          grub-file --is-x86-multiboot2 build/kernel-x86.elf
-          make iso iso-x86
+          grub-file --is-x86-multiboot2 build/kernel-i686.elf
+          make iso iso-i686
           xorriso -indev build/def-not-linux.iso -report_el_torito plain
-          xorriso -indev build/def-not-linux-x86.iso -report_el_torito plain
-      - name: Verify ELF architectures
+          xorriso -indev build/def-not-linux-i686.iso -report_el_torito plain
+      - name: Verify ELF architectures and AArch64 Image header
         run: |
-          readelf -h build/kernel.elf
-          readelf -l build/kernel.elf
-          readelf -h build/kernel-x86.elf
-          readelf -l build/kernel-x86.elf
           readelf -h build/kernel.elf | grep -q 'Advanced Micro Devices X86-64'
-          readelf -h build/kernel-x86.elf | grep -q 'Intel 80386'
-      - name: Boot x86_64 BIOS and UEFI; boot x86 BIOS
+          readelf -h build/kernel-i686.elf | grep -q 'Intel 80386'
+          readelf -h build/kernel-aarch64.elf | grep -q 'AArch64'
+          python3 -c "import struct; d=open('build/kernel-aarch64.img','rb').read(64); assert struct.unpack_from('<I',d,56)[0] == 0x644d5241; assert struct.unpack_from('<Q',d,16)[0] > 0"
+      - name: Boot x86_64 BIOS and UEFI, i686 BIOS, and AArch64 virt
         run: |
           bash scripts/qemu-smoke-test.sh build/def-not-linux.iso
-          bash scripts/qemu-x86-smoke-test.sh build/def-not-linux-x86.iso
-      - name: Upload kernel and bootable ISO outputs
+          bash scripts/qemu-i686-smoke-test.sh build/def-not-linux-i686.iso
+          bash scripts/qemu-aarch64-smoke-test.sh build/kernel-aarch64.img
+      - name: Upload kernel and bootable outputs
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: def-not-linux-x86_64-and-x86-boot-outputs
+          name: def-not-linux-x86_64-i686-aarch64-boot-outputs
           path: |
             build/kernel.elf
             build/def-not-linux.iso
-            build/kernel-x86.elf
-            build/def-not-linux-x86.iso
+            build/kernel-i686.elf
+            build/def-not-linux-i686.iso
+            build/kernel-aarch64.elf
+            build/kernel-aarch64.img
             build/qemu-serial-bios.log
             build/qemu-serial-uefi.log
-            build/qemu-serial-x86.log
+            build/qemu-serial-i686.log
+            build/qemu-serial-aarch64.log
           if-no-files-found: error
           retention-days: 14

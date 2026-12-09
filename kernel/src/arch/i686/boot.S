@@ -10,27 +10,25 @@ mb2_header:
     .short 0
     .long 8
 mb2_header_end:
-
 .section .text.boot,"ax"
 .code32
 .global _start
 .type _start, @function
-.extern x86_kernel_main
+.extern i686_kernel_main
 _start:
     cli
     cld
-    movl $x86_boot_stack_top, %esp
+    movl $i686_boot_stack_top, %esp
     andl $-16, %esp
     pushl %ebx
     pushl %eax
-    call x86_kernel_main
+    call i686_kernel_main
 1:
     cli
     hlt
     jmp 1b
-
 .section .bss
 .balign 16
-x86_boot_stack:
+i686_boot_stack:
     .skip 16384
-x86_boot_stack_top:
+i686_boot_stack_top:

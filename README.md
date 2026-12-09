@@ -9,33 +9,37 @@ Copyright 2026 (C) alamingamer15-ig or Alamin and contributors
 Code inspiration: Linux Kernel (at kernel.org or Linus's kernel repository)
 
 ## Current direction
-- Architectures: x86_64 first, then 32-bit x86 (i686).
-- Kernel languages: C++23 and C, with assembly only where necessary.
+- Architectures: x86_64, i686 (32-bit x86), and AArch64 (arm64). No ARMv7 target.
+- Kernel languages: C and assembly only.
 - Kernel design: modular monolithic.
 - Compatibility goal: Linux userspace first, with Linux driver compatibility treated as a separate and substantially larger project.
 
 ## Boot development
-The x86_64 kernel boots through **GRUB 2 using Multiboot2**. GRUB enters in
-32-bit protected mode; a small assembly trampoline establishes identity-mapped
-paging and switches to 64-bit long mode before calling the C++ kernel entry.
-The kernel parses the Multiboot2 command line, bootloader name, and memory map,
-prints a COM1 serial report, and halts.
+The x86_64 and i686 kernels boot through **GRUB 2 using Multiboot2**. The AArch64
+bring-up image uses the arm64 Image header and QEMU's AArch64 `virt` machine.
+The x86_64 kernel parses the Multiboot2 command line, bootloader name, and memory
+map, initializes its current memory, interrupt and scheduler foundations, and
+prints a COM1 report. The i686 target currently provides a separate 32-bit
+VGA/serial boot bring-up. The AArch64 target currently provides an independent
+AArch64 Image boot path and PL011 serial bring-up; it is not yet feature-equivalent
+to x86_64.
 
 ## Build
-Install g++, GNU binutils, make, grub-pc-bin, grub-common, xorriso, mtools,
-and QEMU's x86 system emulator.
+Install GCC, GNU binutils, make, GRUB tools, xorriso, mtools, QEMU x86 and ARM
+system emulators, and the AArch64 cross compiler/binutils.
 
-    make kernel
-    grub-file --is-x86-multiboot2 build/kernel.elf
-    make iso
+    make kernel kernel-i686 kernel-aarch64 image-aarch64
+    make iso iso-i686
     make run
 
-The GRUB bootable ISO is written to build/def-not-linux.iso.
+The GRUB bootable ISO is written to build/def-not-linux.iso. The AArch64 raw
+Image is written to build/kernel-aarch64.img.
 
 ## Continuous integration
-GitHub Actions builds the ELF and GRUB ISO, verifies the Multiboot2 header,
-boots the ISO in headless QEMU, and requires the kernel's Status: READY serial
-marker. Successful runs upload the ELF, ISO, and serial log as an artifact.
+GitHub Actions builds all three architecture targets, verifies ELF/Image headers,
+boots x86_64 BIOS+UEFI, i686 BIOS, and AArch64 virt in QEMU, and requires each
+target's Status: READY serial marker. Successful runs upload the kernel outputs
+and serial logs as an artifact.
 
 See docs/boot-contract.md for the boot boundary and initialization contract.
 
