@@ -1,0 +1,76 @@
+name: Kernel build and QEMU boot
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'kernel/**'
+      - 'limine/**'
+      - 'scripts/**'
+      - 'Makefile'
+      - '.github/workflows/kernel-boot.yml'
+  pull_request:
+    paths:
+      - 'kernel/**'
+      - 'limine/**'
+      - 'scripts/**'
+      - 'Makefile'
+      - '.github/workflows/kernel-boot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-boot:
+    name: Build x86_64 kernel and boot in QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install build and emulator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            g++ binutils make xorriso mtools qemu-system-x86 \
+            curl ca-certificates file
+
+      - name: Download pinned Limine binary release
+        run: |
+          mkdir -p build/limine
+          curl --fail --location --retry 3 \
+            https://github.com/limine-bootloader/limine/releases/download/v12.11.3/limine-binary.tar.gz \
+            --output /tmp/limine-binary.tar.gz
+          echo "1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6  /tmp/limine-binary.tar.gz" | sha256sum --check
+          tar -xzf /tmp/limine-binary.tar.gz -C build/limine
+          find build/limine -maxdepth 2 -type f -printf '%P\n' | sort
+
+      - name: Build kernel ELF and hybrid bootable ISO
+        run: |
+          make clean
+          make kernel
+          make iso
+
+      - name: Verify ELF load segments
+        run: |
+          readelf -h build/kernel.elf
+          readelf -l build/kernel.elf
+          test "$(readelf -h build/kernel.elf | awk '/Entry point address:/ {print $4}')" != ""
+
+      - name: Boot ISO and verify serial marker
+        run: scripts/qemu-smoke-test.sh build/def-not-linux.iso
+
+      - name: Upload kernel and bootable ISO
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: def-not-linux-x86_64-boot
+          path: |
+            build/kernel.elf
+            build/def-not-linux.iso
+            build/qemu-serial.log
+          if-no-files-found: error
+          retention-days: 14
