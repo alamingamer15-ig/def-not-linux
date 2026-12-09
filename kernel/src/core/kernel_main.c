@@ -112,7 +112,6 @@ static _Noreturn void kernel_test_halt(const char *reason);
 #define USER_TEST_STACK_TOP (DNL_USER_VIRTUAL_BASE + 3u * DNL_PAGE_SIZE)
 
 static dnl_address_space_t user_test_space;
-static uint64_t user_test_data_physical;
 static volatile uint32_t user_mode_probe_seen;
 static uint8_t user_interrupt_stack[16384] __attribute__((aligned(16)));
 
@@ -123,10 +122,14 @@ static void zero_physical_page(uint64_t physical) {
 }
 
 static void user_mode_probe_irq(void) {
-    if (user_mode_probe_seen || !user_test_data_physical)
+    if (user_mode_probe_seen)
+        return;
+    const uint64_t data_physical =
+        vmm_address_space_translate(&user_test_space, USER_TEST_DATA_VA);
+    if (!data_physical)
         return;
     const volatile uint32_t *counter =
-        (const volatile uint32_t *)(uintptr_t)user_test_data_physical;
+        (const volatile uint32_t *)(uintptr_t)data_physical;
     if (*counter > 1000u) {
         user_mode_probe_seen = 1;
         irq_register_handler(0, 0);
@@ -136,14 +139,9 @@ static void user_mode_probe_irq(void) {
 
 static _Noreturn void enter_user_mode_self_test(void) {
     const uint64_t code_page = pmm_alloc_page();
-    const uint64_t data_page = pmm_alloc_page();
-    const uint64_t stack_page = pmm_alloc_page();
-    if (!code_page || !data_page || !stack_page)
-        kernel_test_halt("Ring 3: physical page allocation failed");
-
+    if (!code_page)
+        kernel_test_halt("Ring 3: code page allocation failed");
     zero_physical_page(code_page);
-    zero_physical_page(data_page);
-    zero_physical_page(stack_page);
 
     const uintptr_t code_size =
         (uintptr_t)dnl_user_test_end - (uintptr_t)dnl_user_test_start;
@@ -156,22 +154,20 @@ static _Noreturn void enter_user_mode_self_test(void) {
     if (vmm_address_space_create(&user_test_space) != 0)
         kernel_test_halt("Ring 3: address-space creation failed");
     if (vmm_address_space_map_page(&user_test_space, USER_TEST_CODE_VA,
-            code_page, DNL_VM_PRESENT | DNL_VM_USER) != 0 ||
-        vmm_address_space_map_page(&user_test_space, USER_TEST_DATA_VA,
-            data_page, DNL_VM_PRESENT | DNL_VM_WRITABLE | DNL_VM_USER) != 0 ||
-        vmm_address_space_map_page(&user_test_space, USER_TEST_STACK_VA,
-            stack_page, DNL_VM_PRESENT | DNL_VM_WRITABLE | DNL_VM_USER) != 0)
-        kernel_test_halt("Ring 3: user code/data/stack mapping failed");
+            code_page, DNL_VM_PRESENT | DNL_VM_USER | DNL_VM_EXECUTABLE) != 0 ||
+        vmm_address_space_add_region(&user_test_space, USER_TEST_DATA_VA,
+            DNL_PAGE_SIZE, DNL_VM_USER | DNL_VM_WRITABLE | DNL_VM_DEMAND_ZERO) != 0 ||
+        vmm_address_space_add_region(&user_test_space, USER_TEST_STACK_VA,
+            DNL_PAGE_SIZE, DNL_VM_USER | DNL_VM_WRITABLE | DNL_VM_DEMAND_ZERO) != 0)
+        kernel_test_halt("Ring 3: user code mapping/VMA setup failed");
 
     if (vmm_user_range_valid(&user_test_space, USER_TEST_CODE_VA,
                              code_size, 0) != 0 ||
         vmm_user_range_valid(&user_test_space, USER_TEST_DATA_VA,
-                             sizeof(uint32_t), 1) != 0 ||
+                             sizeof(uint32_t), 1) == 0 ||
         vmm_user_range_valid(&user_test_space, USER_TEST_STACK_TOP - 16u,
-                             16u, 1) != 0)
-        kernel_test_halt("Ring 3: user mapping permission check failed");
-
-    user_test_data_physical = data_page;
+                             16u, 1) == 0)
+        kernel_test_halt("Ring 3: user VMA permission check failed");
     user_mode_probe_seen = 0;
     irq_register_handler(0, user_mode_probe_irq);
     gdt_set_kernel_stack((uint64_t)(uintptr_t)
