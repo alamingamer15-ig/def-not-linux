@@ -2,6 +2,7 @@
 
 #include "arch/x86_64/user_mode.h"
 #include "mm/pmm.h"
+#include "mm/uaccess.h"
 #include "mm/vmm.h"
 #include "sched/task.h"
 
@@ -232,19 +233,12 @@ int process_read_u32(uint64_t pid, uint64_t user_address, uint32_t *value) {
         return -1;
     const uint64_t flags = irq_save();
     process_t *process = find_process(pid);
-    if (!process || process->state != PROCESS_RUNNING ||
-        vmm_user_range_valid(&process->address_space, user_address,
-                             sizeof(uint32_t), 0) != 0) {
+    if (!process || process->state != PROCESS_RUNNING) {
         irq_restore(flags);
         return -1;
     }
-    const uint64_t physical =
-        vmm_address_space_translate(&process->address_space, user_address);
-    if (!physical) {
-        irq_restore(flags);
-        return -1;
-    }
-    *value = *(volatile uint32_t *)(uintptr_t)physical;
+    const int result = copy_from_user(&process->address_space, value,
+                                      user_address, sizeof(uint32_t));
     irq_restore(flags);
-    return 0;
+    return result;
 }
