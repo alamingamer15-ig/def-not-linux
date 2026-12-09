@@ -239,8 +239,13 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
             segment->virtual_address & ~(DNL_PAGE_SIZE - 1u);
         const uint64_t end_page =
             (segment_end + DNL_PAGE_SIZE - 1u) & ~(DNL_PAGE_SIZE - 1u);
+        uint64_t file_page_end =
+            (file_end + DNL_PAGE_SIZE - 1u) & ~(DNL_PAGE_SIZE - 1u);
+        if (file_page_end > end_page)
+            file_page_end = end_page;
 
-        for (uint64_t page = first_page; page < end_page;
+        /* Materialize file-backed pages; leave whole BSS pages demand-zero. */
+        for (uint64_t page = first_page; page < file_page_end;
              page += DNL_PAGE_SIZE) {
             const uint64_t physical = pmm_alloc_page();
             if (!physical) {
@@ -274,6 +279,22 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
             if (vmm_address_space_map_page(&process->address_space, page,
                                            physical, map_flags) != 0) {
                 (void)pmm_free_page(physical);
+                vmm_address_space_destroy(&process->address_space);
+                clear_process(process);
+                irq_restore(irq_flags);
+                return -1;
+            }
+        }
+
+        if (file_page_end < end_page) {
+            uint64_t region_flags = DNL_VM_USER | DNL_VM_DEMAND_ZERO;
+            if (segment->flags & DNL_ELF64_PF_W)
+                region_flags |= DNL_VM_WRITABLE;
+            if (segment->flags & DNL_ELF64_PF_X)
+                region_flags |= DNL_VM_EXECUTABLE;
+            if (vmm_address_space_add_region(&process->address_space,
+                    file_page_end, end_page - file_page_end,
+                    region_flags) != 0) {
                 vmm_address_space_destroy(&process->address_space);
                 clear_process(process);
                 irq_restore(irq_flags);
