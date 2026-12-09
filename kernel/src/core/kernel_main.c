@@ -2,6 +2,8 @@
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/gdt.h"
 #include "proc/process.h"
+#include "proc/thread.h"
+#include "device/device.h"
 #include "exec/elf64.h"
 #include "arch/x86_64/user_mode.h"
 #include "arch/x86_64/pic.h"
@@ -168,6 +170,41 @@ static void kernel_object_self_test(void) {
 
 static dnl_timer_t backend_test_timer;
 
+static uint32_t device_test_destroyed;
+static void device_test_destroy(dnl_kernel_object_t *object) {
+    dnl_device_t *device = (dnl_device_t *)object;
+    device->state = DNL_DEVICE_DEAD;
+    ++device_test_destroyed;
+}
+
+static void device_self_test(void) {
+    dnl_device_t device;
+    dnl_device_t *found;
+    const dnl_device_ops_t ops = {0};
+    device_test_destroyed = 0;
+    if (dnl_device_init(&device, "test-console", DNL_DEVICE_CLASS_CHARACTER,
+                        &ops, 0) != 0)
+        kernel_test_halt("Device: initialization failed");
+    device.object.destroy = device_test_destroy;
+    if (dnl_device_register(&device) != 0 || dnl_device_count() != 1u)
+        kernel_test_halt("Device: registration failed");
+    found = dnl_device_find_ref("test-console");
+    if (found != &device || dnl_device_get_by_id_ref(device.id) != &device)
+        kernel_test_halt("Device: registry lookup failed");
+    dnl_device_put(found);
+    /* Drop the second lookup reference returned by get_by_id_ref(). */
+    found = dnl_device_get_by_id_ref(device.id);
+    if (!found) kernel_test_halt("Device: ID lookup failed");
+    dnl_device_put(found);
+    if (dnl_device_unregister(&device) != 0 || dnl_device_count() != 0u)
+        kernel_test_halt("Device: unregister failed");
+    dnl_object_put(&device.object);
+    if (device_test_destroyed != 1u || device.state != DNL_DEVICE_DEAD)
+        kernel_test_halt("Device: reference cleanup/finalizer failed");
+    serial_write("Device management: registration, name/ID lookup, references and removal passed\\n");
+}
+
+
 static void kernel_backend_self_test(void) {
     dnl_event_t event;
     dnl_port_t port;
@@ -222,6 +259,26 @@ static _Noreturn void kernel_test_halt(const char *reason);
 #define PROCESS_TEST_DATA_VA (DNL_USER_VIRTUAL_BASE + DNL_PAGE_SIZE)
 
 static volatile uint64_t process_test_terminated;
+static volatile uint64_t process_thread_counter_a;
+static volatile uint64_t process_thread_counter_b;
+static uint64_t process_thread_a;
+static uint64_t process_thread_b;
+
+static void process_thread_worker_a(void *argument) {
+    (void)argument;
+    for (uint32_t i = 0; i < 8u; ++i) {
+        ++process_thread_counter_a;
+        (void)scheduler_sleep_ticks(1u);
+    }
+}
+static void process_thread_worker_b(void *argument) {
+    (void)argument;
+    for (uint32_t i = 0; i < 8u; ++i) {
+        ++process_thread_counter_b;
+        (void)scheduler_sleep_ticks(1u);
+    }
+}
+
 
 static void process_test_controller(void *argument) {
     const uint64_t pid = (uint64_t)(uintptr_t)argument;
@@ -355,7 +412,7 @@ static void process_self_test(void) {
         kernel_test_halt("ELF: validated executable load failed");
 
     serial_write("ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed\n");
-    if (scheduler_create_task(process_test_controller, (void *)(uintptr_t)pid,
+    process_thread_counter_a = process_thread_counter_b = 0;\n    if (dnl_thread_create(pid, process_thread_worker_a, 0,\n            DNL_TASK_PRIORITY_NORMAL, &process_thread_a) != 0 ||\n        dnl_thread_create(pid, process_thread_worker_b, 0,\n            DNL_TASK_PRIORITY_NORMAL, &process_thread_b) != 0)\n        kernel_test_halt("Threads: process-owned thread creation failed");\n    dnl_handle_table_t *process_handles = process_get_handle_table(pid);\n    dnl_kernel_object_t process_event;\n    uint32_t process_event_handle = 0;\n    dnl_object_init(&process_event, DNL_OBJECT_EVENT, 0);\n    if (!process_handles || dnl_handle_install(process_handles, &process_event,\n            DNL_OBJECT_RIGHT_WAIT | DNL_OBJECT_RIGHT_DUP,\n            &process_event_handle) != 0 ||\n        !dnl_handle_lookup_ref(process_handles, process_event_handle,\n            DNL_OBJECT_EVENT, DNL_OBJECT_RIGHT_WAIT))\n        kernel_test_halt("Process: per-process handle table failed");\n    dnl_object_put(dnl_handle_lookup_ref(process_handles, process_event_handle,\n            DNL_OBJECT_EVENT, DNL_OBJECT_RIGHT_WAIT));\n    if (scheduler_create_task(process_test_controller, (void *)(uintptr_t)pid,
             DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
         kernel_test_halt("Process: controller task creation failed");
 
