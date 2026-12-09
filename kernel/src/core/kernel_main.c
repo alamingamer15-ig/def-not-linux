@@ -8,6 +8,8 @@
 #include "sched/task.h"
 #include "cpu/scheduler.h"
 #include "gpu/scheduler.h"
+#include "sync/wait_queue.h"
+#include "sync/mutex.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -103,27 +105,51 @@ static _Noreturn void kernel_test_halt(const char *reason);
 
 static volatile uint64_t scheduler_test_a;
 static volatile uint64_t scheduler_test_b;
+static volatile uint64_t wait_queue_test_woke;
+static dnl_wait_queue_t scheduler_test_waiters;
+static dnl_mutex_t scheduler_test_mutex;
 
 static void scheduler_test_worker(void *argument) {
     volatile uint64_t *counter = (volatile uint64_t *)argument;
     for (uint32_t i = 0; i < 5; ++i) {
-        const uint64_t deadline = scheduler_ticks() + 2u;
-        while (scheduler_ticks() < deadline)
-            __asm__ volatile("hlt" ::: "memory");
+        (void)scheduler_sleep_ticks(2u);
+        mutex_lock(&scheduler_test_mutex);
         ++(*counter);
+        mutex_unlock(&scheduler_test_mutex);
     }
+}
+
+static void scheduler_waiter_test(void *argument) {
+    (void)argument;
+    if (wait_queue_sleep(&scheduler_test_waiters) == 0)
+        wait_queue_test_woke = 1;
+}
+
+static void scheduler_waker_test(void *argument) {
+    (void)argument;
+    (void)scheduler_sleep_ticks(5u);
+    (void)wait_queue_wake_one(&scheduler_test_waiters);
 }
 
 static void scheduler_self_test(void) {
     scheduler_test_a = 0;
     scheduler_test_b = 0;
+    wait_queue_test_woke = 0;
     scheduler_init();
+    wait_queue_init(&scheduler_test_waiters);
+    mutex_init(&scheduler_test_mutex);
     if (scheduler_create_task(scheduler_test_worker, (void *)&scheduler_test_a,
                               DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
         kernel_test_halt("Scheduler: first task creation failed");
     if (scheduler_create_task(scheduler_test_worker, (void *)&scheduler_test_b,
                               DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
         kernel_test_halt("Scheduler: second task creation failed");
+    if (scheduler_create_task(scheduler_waiter_test, 0,
+                              DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
+        kernel_test_halt("Scheduler: waiter creation failed");
+    if (scheduler_create_task(scheduler_waker_test, 0,
+                              DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
+        kernel_test_halt("Scheduler: waker creation failed");
 }
 
 static void gpu_scheduler_self_test(void) {
@@ -221,13 +247,15 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("BootInfo: valid\nKernel: initialized\nWaiting for scheduler tests...\n");
 
     __asm__ volatile("sti" ::: "memory");
-    while (scheduler_completed_count() < 2u)
+    while (scheduler_completed_count() < 4u)
         __asm__ volatile("hlt" ::: "memory");
 
-    if (scheduler_test_a != 5u || scheduler_test_b != 5u)
+    if (scheduler_test_a != 5u || scheduler_test_b != 5u || wait_queue_test_woke != 1u)
         kernel_test_halt("Scheduler: task execution test failed");
 
-    serial_write("Scheduler: two kernel tasks completed\n");
+    serial_write("Scheduler: four kernel tasks completed\n");
+    serial_write("Blocking/wakeup: wait queue passed\n");
+    serial_write("Mutex: lock/unlock passed\n");
     serial_write("Scheduler: terminated task stacks reclaimed\n");
     serial_write("GPU scheduler: priority ordering passed\n");
 

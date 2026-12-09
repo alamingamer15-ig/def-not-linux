@@ -26,6 +26,7 @@ typedef struct {
     uint64_t affinity;
     uint64_t stack_physical;
     uint64_t saved_stack_pointer;
+    uint64_t wake_deadline;
     dnl_task_entry_t entry;
     void *argument;
 } dnl_task_t;
@@ -34,10 +35,14 @@ void scheduler_init(void);
 int scheduler_create_task(dnl_task_entry_t entry, void *argument,
                           uint8_t priority, uint64_t affinity);
 void scheduler_tick(void);
+int scheduler_block_current(void);
+int scheduler_wake(uint64_t task_id);
+int scheduler_sleep_ticks(uint64_t ticks);
+void scheduler_yield(void);
+uint64_t scheduler_current_id(void);
 uint64_t scheduler_ticks(void);
 uint64_t scheduler_task_count(void);
 uint64_t scheduler_completed_count(void);
-uint64_t scheduler_current_id(void);
 _Noreturn void scheduler_task_trampoline(void);
 
 #endif

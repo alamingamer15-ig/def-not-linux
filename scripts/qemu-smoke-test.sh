@@ -24,7 +24,7 @@ run_test() {
         "VMM: map/translate/unmap passed"
         "CPU scheduler: initialized"
         "Task scheduler: preemptive priority-aware round-robin initialized"
-        "Scheduler: two kernel tasks completed"
+        "Scheduler: four kernel tasks completed"\n        "Blocking/wakeup: wait queue passed"\n        "Mutex: lock/unlock passed"
         "Scheduler: terminated task stacks reclaimed"
         "GPU scheduler: priority ordering passed"
         "IDT: all 256 vectors installed"

@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   build-and-boot:
-    name: Build C/Assembly x86_64 kernel and boot in QEMU
+    name: Build x86_64 and x86 kernels; boot both in QEMU
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -24,31 +24,42 @@ jobs:
             xorriso mtools qemu-system-x86 ovmf
       - name: Clean previous build output
         run: make clean
-      - name: Build kernel ELF and GRUB BIOS+UEFI ISO
+      - name: Build both kernel architectures and bootable ISOs
         run: |
-          make kernel
+          make kernel kernel-x86
           if find kernel -type f \( -name '*.cpp' -o -name '*.hpp' \) | grep -q .; then
             echo "C++ source/header files are not allowed in this kernel." >&2
             exit 1
           fi
           grub-file --is-x86-multiboot2 build/kernel.elf
-          make iso
+          grub-file --is-x86-multiboot2 build/kernel-x86.elf
+          make iso iso-x86
           xorriso -indev build/def-not-linux.iso -report_el_torito plain
-      - name: Verify ELF load segments
+          xorriso -indev build/def-not-linux-x86.iso -report_el_torito plain
+      - name: Verify ELF architectures
         run: |
           readelf -h build/kernel.elf
           readelf -l build/kernel.elf
-      - name: Boot ISO in BIOS and UEFI modes
-        run: bash scripts/qemu-smoke-test.sh build/def-not-linux.iso
-      - name: Upload kernel and bootable ISO
+          readelf -h build/kernel-x86.elf
+          readelf -l build/kernel-x86.elf
+          readelf -h build/kernel.elf | grep -q 'Advanced Micro Devices X86-64'
+          readelf -h build/kernel-x86.elf | grep -q 'Intel 80386'
+      - name: Boot x86_64 BIOS and UEFI; boot x86 BIOS
+        run: |
+          bash scripts/qemu-smoke-test.sh build/def-not-linux.iso
+          bash scripts/qemu-x86-smoke-test.sh build/def-not-linux-x86.iso
+      - name: Upload kernel and bootable ISO outputs
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: def-not-linux-x86_64-grub-boot
+          name: def-not-linux-x86_64-and-x86-boot-outputs
           path: |
             build/kernel.elf
             build/def-not-linux.iso
+            build/kernel-x86.elf
+            build/def-not-linux-x86.iso
             build/qemu-serial-bios.log
             build/qemu-serial-uefi.log
+            build/qemu-serial-x86.log
           if-no-files-found: error
           retention-days: 14
