@@ -1,6 +1,7 @@
 #include "sched/task.h"
 #include "cpu/scheduler.h"
 #include "mm/pmm.h"
+#include "mm/vmm.h"
 #include "arch/x86_64/gdt.h"
 
 static dnl_task_t tasks[DNL_TASK_MAX];
@@ -31,10 +32,14 @@ static void reclaim_terminated_tasks(void) {
         (void)pmm_free_page(task->stack_physical);
         task->id = 0;
         task->stack_physical = 0;
+        task->privilege_stack_top = 0;
         task->saved_stack_pointer = 0;
+        task->address_space = 0;
         task->entry = 0;
         task->argument = 0;
         task->wake_deadline = 0;
+        task->privilege_stack_top = 0;
+        task->address_space = 0;
         task->state = DNL_TASK_UNUSED;
         ++reaped_count;
     }
@@ -64,10 +69,16 @@ static void switch_from_current(void) {
     next->state = DNL_TASK_RUNNING;
     current_task = next;
     if (next != previous) {
-        const uint64_t kernel_stack_top = next->stack_physical
-            ? next->stack_physical + DNL_TASK_STACK_SIZE
-            : (uint64_t)(uintptr_t)boot_stack_top;
+        const uint64_t kernel_stack_top = next->privilege_stack_top
+            ? next->privilege_stack_top
+            : (next->stack_physical
+                ? next->stack_physical + DNL_TASK_STACK_SIZE
+                : (uint64_t)(uintptr_t)boot_stack_top);
         gdt_set_kernel_stack(kernel_stack_top);
+        if (next->address_space)
+            (void)vmm_address_space_activate(next->address_space);
+        else
+            vmm_activate_kernel();
         dnl_x86_64_context_switch(&previous->saved_stack_pointer,
                                   next->saved_stack_pointer);
     }
@@ -87,7 +98,9 @@ void scheduler_init(void) {
     bootstrap_task.cpu_id = 0;
     bootstrap_task.affinity = 1;
     bootstrap_task.stack_physical = 0;
+    bootstrap_task.privilege_stack_top = (uint64_t)(uintptr_t)boot_stack_top;
     bootstrap_task.saved_stack_pointer = 0;
+    bootstrap_task.address_space = 0;
     bootstrap_task.wake_deadline = 0;
     bootstrap_task.entry = 0;
     bootstrap_task.argument = 0;
@@ -118,6 +131,8 @@ int scheduler_create_task(dnl_task_entry_t entry, void *argument,
     task->cpu_id = (uint8_t)cpu;
     task->affinity = affinity ? affinity : 1ull;
     task->stack_physical = stack;
+    task->privilege_stack_top = stack + DNL_TASK_STACK_SIZE;
+    task->address_space = 0;
     task->entry = entry;
     task->argument = argument;
     task->wake_deadline = 0;
@@ -208,6 +223,29 @@ uint64_t scheduler_ticks(void) { return tick_count; }
 uint64_t scheduler_task_count(void) { return created_count; }
 uint64_t scheduler_completed_count(void) { return completed_count; }
 uint64_t scheduler_reaped_count(void) { return reaped_count; }
+
+int scheduler_configure_task(uint64_t task_id, dnl_address_space_t *space,
+                             uint64_t kernel_stack_top) {
+    if (!task_id || !kernel_stack_top ||
+        (kernel_stack_top & 0x0full))
+        return -1;
+    const uint64_t flags = irq_save();
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
+        dnl_task_t *task = &tasks[i];
+        if (task->id != task_id)
+            continue;
+        if (task->state != DNL_TASK_READY) {
+            irq_restore(flags);
+            return -1;
+        }
+        task->address_space = space;
+        task->privilege_stack_top = kernel_stack_top;
+        irq_restore(flags);
+        return 0;
+    }
+    irq_restore(flags);
+    return -1;
+}
 
 int scheduler_terminate_task(uint64_t task_id) {
     if (!task_id)
