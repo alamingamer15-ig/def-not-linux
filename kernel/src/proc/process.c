@@ -187,6 +187,7 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
         entry < DNL_USER_VIRTUAL_BASE || entry >= DNL_USER_VIRTUAL_LIMIT)
         return -1;
 
+    uint64_t total_pages = 0;
     for (uint32_t i = 0; i < segment_count; ++i) {
         const dnl_elf64_load_segment_t *segment = &segments[i];
         if (!segment->memory_size || segment->file_size > segment->memory_size ||
@@ -198,6 +199,13 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
             ((segment->flags & (DNL_ELF64_PF_W | DNL_ELF64_PF_X)) ==
              (DNL_ELF64_PF_W | DNL_ELF64_PF_X)))
             return -1;
+        const uint64_t first = segment->virtual_address & ~(DNL_PAGE_SIZE - 1u);
+        const uint64_t end = segment->virtual_address + segment->memory_size;
+        const uint64_t last = (end + DNL_PAGE_SIZE - 1u) & ~(DNL_PAGE_SIZE - 1u);
+        const uint64_t pages = (last - first) / DNL_PAGE_SIZE;
+        if (pages > 4096u - total_pages)
+            return -1;
+        total_pages += pages;
     }
 
     const uint64_t irq_flags = irq_save();
