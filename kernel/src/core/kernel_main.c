@@ -1,7 +1,7 @@
 #include "boot/boot_info.h"
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/gdt.h"
-#include "arch/x86_64/user_mode.h"
+#include "proc/process.h"
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/apic.h"
@@ -106,78 +106,61 @@ static void screen_boot_message(const dnl_framebuffer_t *fb) {
 
 static _Noreturn void kernel_test_halt(const char *reason);
 
-#define USER_TEST_CODE_VA DNL_USER_VIRTUAL_BASE
-#define USER_TEST_DATA_VA (DNL_USER_VIRTUAL_BASE + DNL_PAGE_SIZE)
-#define USER_TEST_STACK_VA (DNL_USER_VIRTUAL_BASE + 2u * DNL_PAGE_SIZE)
-#define USER_TEST_STACK_TOP (DNL_USER_VIRTUAL_BASE + 3u * DNL_PAGE_SIZE)
+#define PROCESS_TEST_DATA_VA (DNL_USER_VIRTUAL_BASE + DNL_PAGE_SIZE)
 
-static dnl_address_space_t user_test_space;
-static volatile uint32_t user_mode_probe_seen;
-static uint8_t user_interrupt_stack[16384] __attribute__((aligned(16)));
+static volatile uint64_t process_test_terminated;
 
-static void zero_physical_page(uint64_t physical) {
-    volatile uint64_t *words = (volatile uint64_t *)(uintptr_t)physical;
-    for (uint32_t i = 0; i < 512u; ++i)
-        words[i] = 0;
-}
-
-static void user_mode_probe_irq(void) {
-    if (user_mode_probe_seen)
-        return;
-    const uint64_t data_physical =
-        vmm_address_space_translate(&user_test_space, USER_TEST_DATA_VA);
-    if (!data_physical)
-        return;
-    const volatile uint32_t *counter =
-        (const volatile uint32_t *)(uintptr_t)data_physical;
-    if (*counter > 1000u) {
-        user_mode_probe_seen = 1;
-        irq_register_handler(0, 0);
-        serial_write("Ring 3: user-mode execution confirmed\n");
+static void process_test_controller(void *argument) {
+    const uint64_t pid = (uint64_t)(uintptr_t)argument;
+    uint32_t counter = 0;
+    for (uint32_t i = 0; i < 200u; ++i) {
+        if (process_read_u32(pid, PROCESS_TEST_DATA_VA, &counter) == 0 &&
+            counter > 1000u)
+            break;
+        (void)scheduler_sleep_ticks(1u);
     }
+    if (counter <= 1000u)
+        kernel_test_halt("Process: user task did not execute");
+    serial_write("Ring 3: user-mode execution confirmed\n");
+    if (process_terminate(pid, 42) != 0)
+        kernel_test_halt("Process: termination failed");
+    process_test_terminated = 1;
 }
 
-static _Noreturn void enter_user_mode_self_test(void) {
-    const uint64_t code_page = pmm_alloc_page();
-    if (!code_page)
-        kernel_test_halt("Ring 3: code page allocation failed");
-    zero_physical_page(code_page);
+static void process_self_test(void) {
+    process_test_terminated = 0;
+    if (process_init() != 0)
+        kernel_test_halt("Process: initialization failed");
 
-    const uintptr_t code_size =
+    const uintptr_t image_size =
         (uintptr_t)dnl_user_test_end - (uintptr_t)dnl_user_test_start;
-    if (!code_size || code_size > DNL_PAGE_SIZE)
-        kernel_test_halt("Ring 3: user test image size invalid");
-    uint8_t *destination = (uint8_t *)(uintptr_t)code_page;
-    for (uintptr_t i = 0; i < code_size; ++i)
-        destination[i] = dnl_user_test_start[i];
+    uint64_t pid = 0;
+    if (process_create_user(DNL_PROCESS_KERNEL_PID, dnl_user_test_start,
+            image_size, DNL_TASK_PRIORITY_NORMAL, &pid) != 0)
+        kernel_test_halt("Process: user process creation failed");
 
-    if (vmm_address_space_create(&user_test_space) != 0)
-        kernel_test_halt("Ring 3: address-space creation failed");
-    if (vmm_address_space_map_page(&user_test_space, USER_TEST_CODE_VA,
-            code_page, DNL_VM_PRESENT | DNL_VM_USER | DNL_VM_EXECUTABLE) != 0 ||
-        vmm_address_space_add_region(&user_test_space, USER_TEST_DATA_VA,
-            DNL_PAGE_SIZE, DNL_VM_USER | DNL_VM_WRITABLE | DNL_VM_DEMAND_ZERO) != 0 ||
-        vmm_address_space_add_region(&user_test_space, USER_TEST_STACK_VA,
-            DNL_PAGE_SIZE, DNL_VM_USER | DNL_VM_WRITABLE | DNL_VM_DEMAND_ZERO) != 0)
-        kernel_test_halt("Ring 3: user code mapping/VMA setup failed");
+    if (scheduler_create_task(process_test_controller, (void *)(uintptr_t)pid,
+            DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
+        kernel_test_halt("Process: controller task creation failed");
 
-    if (vmm_user_range_valid(&user_test_space, USER_TEST_CODE_VA,
-                             code_size, 0) != 0 ||
-        vmm_user_range_valid(&user_test_space, USER_TEST_DATA_VA,
-                             sizeof(uint32_t), 1) == 0 ||
-        vmm_user_range_valid(&user_test_space, USER_TEST_STACK_TOP - 16u,
-                             16u, 1) == 0)
-        kernel_test_halt("Ring 3: user VMA permission check failed");
-    user_mode_probe_seen = 0;
-    irq_register_handler(0, user_mode_probe_irq);
-    gdt_set_kernel_stack((uint64_t)(uintptr_t)
-                         (user_interrupt_stack + sizeof(user_interrupt_stack)));
-    if (vmm_address_space_activate(&user_test_space) != 0)
-        kernel_test_halt("Ring 3: address-space activation failed");
+    __asm__ volatile("sti" ::: "memory");
+    int exit_status = 0;
+    int wait_result;
+    do {
+        wait_result = process_wait(DNL_PROCESS_KERNEL_PID, pid, &exit_status);
+        if (wait_result == DNL_PROCESS_WAIT_RUNNING)
+            __asm__ volatile("hlt" ::: "memory");
+    } while (wait_result == DNL_PROCESS_WAIT_RUNNING);
 
-    serial_write("Ring 3: entering user mode\n");
-    dnl_x86_64_enter_user_mode(USER_TEST_CODE_VA, USER_TEST_STACK_TOP);
-    kernel_test_halt("Ring 3: user-mode entry unexpectedly returned");
+    if (wait_result != 0 || exit_status != 42 || !process_test_terminated)
+        kernel_test_halt("Process: parent wait/exit status failed");
+
+    while (scheduler_completed_count() < 8u)
+        __asm__ volatile("hlt" ::: "memory");
+    while (scheduler_reaped_count() < scheduler_task_count())
+        __asm__ volatile("hlt" ::: "memory");
+
+    serial_write("Process: parent/child wait and reaping passed\n");
 }
 
 static volatile uint64_t scheduler_test_a;
@@ -427,5 +410,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("PIT: 100 ticks reached\n");
     serial_write("Hardware IRQs: working\nMemory management: working\n");
     serial_write("Interrupt controllers: initialized\nStatus: READY\n");
-    enter_user_mode_self_test();
+    process_self_test();
+    __asm__ volatile("cli" ::: "memory");
+    for (;;) __asm__ volatile("hlt"); 
 }
