@@ -128,7 +128,8 @@ int validate_and_plan(const uint8_t *image, uint64_t image_size,
             ph->memory_size, ph->flags, 0
         };
         if ((ph->flags & DNL_ELF64_PF_X) &&
-            h->entry >= ph->virtual_address && h->entry < end)
+            h->entry >= ph->virtual_address &&
+            h->entry < ph->virtual_address + ph->file_size)
             entry_is_executable = true;
     }
 
