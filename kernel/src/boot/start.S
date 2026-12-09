@@ -13,6 +13,7 @@ multiboot2_header:
     .long 800
     .long 600
     .long 32
+    .balign 8
     /* End tag */
     .short 0
     .short 0
@@ -53,14 +54,21 @@ _start:
     orl $0x3, %eax
     movl %eax, page_directory_pointer
     movl $0, page_directory_pointer+4
-    movl $(page_directory_1 | 0x3), page_directory_pointer+8
+    movl $page_directory_1, %eax
+    orl $0x3, %eax
+    movl %eax, page_directory_pointer+8
     movl $0, page_directory_pointer+12
-    movl $(page_directory_2 | 0x3), page_directory_pointer+16
+    movl $page_directory_2, %eax
+    orl $0x3, %eax
+    movl %eax, page_directory_pointer+16
     movl $0, page_directory_pointer+20
-    movl $(page_directory_3 | 0x3), page_directory_pointer+24
+    movl $page_directory_3, %eax
+    orl $0x3, %eax
+    movl %eax, page_directory_pointer+24
     movl $0, page_directory_pointer+28
 
-    movl $(page_directory_pointer | 0x3), %eax
+    movl $page_directory_pointer, %eax
+    orl $0x3, %eax
     movl %eax, page_map_level4
     movl $0, page_map_level4+4
     movl $page_map_level4, %eax
