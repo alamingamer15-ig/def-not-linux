@@ -135,6 +135,11 @@ static void process_self_test(void) {
 
     const uintptr_t image_size =
         (uintptr_t)dnl_user_test_end - (uintptr_t)dnl_user_test_start;
+    uint64_t invalid_pid = 0;
+    if (process_create_user(0, dnl_user_test_start, image_size,
+            DNL_TASK_PRIORITY_NORMAL, &invalid_pid) == 0)
+        kernel_test_halt("Process: parentless process was accepted");
+
     uint64_t pid = 0;
     if (process_create_user(DNL_PROCESS_KERNEL_PID, dnl_user_test_start,
             image_size, DNL_TASK_PRIORITY_NORMAL, &pid) != 0)
@@ -155,6 +160,9 @@ static void process_self_test(void) {
 
     if (wait_result != 0 || exit_status != 42)
         kernel_test_halt("Process: parent wait/exit status failed");
+    int stale_status = 0;
+    if (process_wait(DNL_PROCESS_KERNEL_PID, pid, &stale_status) == 0)
+        kernel_test_halt("Process: exited child record was not reaped");
 
     while (scheduler_completed_count() < 8u)
         __asm__ volatile("hlt" ::: "memory");
