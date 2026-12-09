@@ -89,7 +89,9 @@ void scheduler_init(void) {
     for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
         tasks[i].state = DNL_TASK_UNUSED;
         tasks[i].stack_physical = 0;
+        tasks[i].privilege_stack_top = 0;
         tasks[i].saved_stack_pointer = 0;
+        tasks[i].address_space = 0;
         tasks[i].wake_deadline = 0;
     }
     bootstrap_task.id = 0;
