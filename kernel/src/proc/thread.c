@@ -147,7 +147,18 @@ void dnl_thread_terminate_process(uint64_t owner_pid) {
         const uint64_t tid = thread->state == THREAD_RUNNING &&
             thread->owner_pid == owner_pid ? thread->tid : 0;
         irq_restore(flags);
-        if (tid) (void)dnl_thread_terminate(tid);
+        if (tid && dnl_thread_terminate(tid) == 0) {
+            const uint64_t cleanup_flags = irq_save();
+            thread_record_t *finished = find_thread(tid);
+            if (finished) {
+                finished->state = THREAD_FREE;
+                finished->tid = 0;
+                finished->owner_pid = 0;
+                finished->entry = 0;
+                finished->argument = 0;
+            }
+            irq_restore(cleanup_flags);
+        }
     }
 }
 
