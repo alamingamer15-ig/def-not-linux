@@ -189,13 +189,11 @@ static void device_self_test(void) {
     if (dnl_device_register(&device) != 0 || dnl_device_count() != 1u)
         kernel_test_halt("Device: registration failed");
     found = dnl_device_find_ref("test-console");
-    if (found != &device || dnl_device_get_by_id_ref(device.id) != &device)
+    dnl_device_t *by_id = dnl_device_get_by_id_ref(device.id);
+    if (found != &device || by_id != &device)
         kernel_test_halt("Device: registry lookup failed");
     dnl_device_put(found);
-    /* Drop the second lookup reference returned by get_by_id_ref(). */
-    found = dnl_device_get_by_id_ref(device.id);
-    if (!found) kernel_test_halt("Device: ID lookup failed");
-    dnl_device_put(found);
+    dnl_device_put(by_id);
     if (dnl_device_unregister(&device) != 0 || dnl_device_count() != 0u)
         kernel_test_halt("Device: unregister failed");
     dnl_object_put(&device.object);
