@@ -104,6 +104,8 @@ static void screen_boot_message(const dnl_framebuffer_t *fb) {
     draw_text(fb, 32, 32 + 25 * scale, "STATUS: READY", 0x00ffffff, scale);
 }
 
+static _Noreturn void kernel_test_halt(const char *reason);
+
 #define USER_TEST_CODE_VA DNL_USER_VIRTUAL_BASE
 #define USER_TEST_DATA_VA (DNL_USER_VIRTUAL_BASE + DNL_PAGE_SIZE)
 #define USER_TEST_STACK_VA (DNL_USER_VIRTUAL_BASE + 2u * DNL_PAGE_SIZE)
@@ -181,8 +183,6 @@ static _Noreturn void enter_user_mode_self_test(void) {
     dnl_x86_64_enter_user_mode(USER_TEST_CODE_VA, USER_TEST_STACK_TOP);
     kernel_test_halt("Ring 3: user-mode entry unexpectedly returned");
 }
-
-static _Noreturn void kernel_test_halt(const char *reason);
 
 static volatile uint64_t scheduler_test_a;
 static volatile uint64_t scheduler_test_b;
