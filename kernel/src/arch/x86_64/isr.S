@@ -1,7 +1,8 @@
-/* Normalizes CPU exception frames and forwards them to C. */
+/* Common x86_64 exception and hardware IRQ entry points. */
 .section .text
 .code64
 .extern exception_dispatch
+.extern irq_dispatch
 
 .macro ISR_NOERR number
 .global isr_\number
@@ -53,7 +54,35 @@ ISR_ERR   29
 ISR_ERR   30
 ISR_NOERR 31
 
-isr_common:
+.macro IRQ_STUB number
+.global irq_\number
+.type irq_\number, @function
+irq_\number:
+    pushq $0
+    pushq $(32 + \number)
+    jmp irq_common
+.endm
+
+IRQ_STUB 0
+IRQ_STUB 1
+IRQ_STUB 2
+IRQ_STUB 3
+IRQ_STUB 4
+IRQ_STUB 5
+IRQ_STUB 6
+IRQ_STUB 7
+IRQ_STUB 8
+IRQ_STUB 9
+IRQ_STUB 10
+IRQ_STUB 11
+IRQ_STUB 12
+IRQ_STUB 13
+IRQ_STUB 14
+IRQ_STUB 15
+
+/* The CPU has already pushed the return frame and our stubs add
+ * vector/error-code words. Preserve all general-purpose registers. */
+.macro SAVE_REGISTERS
     cld
     pushq %rax
     pushq %rbx
@@ -70,13 +99,9 @@ isr_common:
     pushq %r13
     pushq %r14
     pushq %r15
+.endm
 
-    movq %rsp, %rdi
-    movq %rsp, %r12
-    andq $-16, %rsp
-    call exception_dispatch
-    movq %r12, %rsp
-
+.macro RESTORE_REGISTERS
     popq %r15
     popq %r14
     popq %r13
@@ -94,40 +119,39 @@ isr_common:
     popq %rax
     addq $16, %rsp
     iretq
+.endm
+
+isr_common:
+    SAVE_REGISTERS
+    movq %rsp, %rdi
+    movq %rsp, %r12
+    andq $-16, %rsp
+    call exception_dispatch
+    movq %r12, %rsp
+    RESTORE_REGISTERS
+
+irq_common:
+    SAVE_REGISTERS
+    movq %rsp, %rdi
+    movq %rsp, %r12
+    andq $-16, %rsp
+    call irq_dispatch
+    movq %r12, %rsp
+    RESTORE_REGISTERS
 
 .section .rodata
 .balign 8
 .global isr_stub_table
 isr_stub_table:
-    .quad isr_0
-    .quad isr_1
-    .quad isr_2
-    .quad isr_3
-    .quad isr_4
-    .quad isr_5
-    .quad isr_6
-    .quad isr_7
-    .quad isr_8
-    .quad isr_9
-    .quad isr_10
-    .quad isr_11
-    .quad isr_12
-    .quad isr_13
-    .quad isr_14
-    .quad isr_15
-    .quad isr_16
-    .quad isr_17
-    .quad isr_18
-    .quad isr_19
-    .quad isr_20
-    .quad isr_21
-    .quad isr_22
-    .quad isr_23
-    .quad isr_24
-    .quad isr_25
-    .quad isr_26
-    .quad isr_27
-    .quad isr_28
-    .quad isr_29
-    .quad isr_30
-    .quad isr_31
+    .quad isr_0, isr_1, isr_2, isr_3
+    .quad isr_4, isr_5, isr_6, isr_7
+    .quad isr_8, isr_9, isr_10, isr_11
+    .quad isr_12, isr_13, isr_14, isr_15
+    .quad isr_16, isr_17, isr_18, isr_19
+    .quad isr_20, isr_21, isr_22, isr_23
+    .quad isr_24, isr_25, isr_26, isr_27
+    .quad isr_28, isr_29, isr_30, isr_31
+    .quad irq_0, irq_1, irq_2, irq_3
+    .quad irq_4, irq_5, irq_6, irq_7
+    .quad irq_8, irq_9, irq_10, irq_11
+    .quad irq_12, irq_13, irq_14, irq_15

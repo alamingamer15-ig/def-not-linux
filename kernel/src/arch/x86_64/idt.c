@@ -15,7 +15,7 @@ struct __attribute__((packed)) idt_pointer {
     uint64_t base;
 };
 
-extern void *isr_stub_table[32];
+extern void *isr_stub_table[48];
 
 static struct idt_entry idt[256];
 
@@ -40,7 +40,8 @@ void interrupts_init(void) {
         idt[i].reserved = 0;
     }
 
-    for (uint8_t i = 0; i < 32; ++i)
+    /* CPU exceptions 0-31 and remapped PIC IRQs 32-47. */
+    for (uint8_t i = 0; i < 48; ++i)
         idt_set_gate(i, (uintptr_t)isr_stub_table[i]);
 
     const struct idt_pointer pointer = {

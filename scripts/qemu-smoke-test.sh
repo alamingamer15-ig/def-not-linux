@@ -29,7 +29,13 @@ run_test() {
         exit 1
     fi
 
-    echo "QEMU $mode boot + framebuffer test passed."
+    if ! grep -Fq "PIT: 100 ticks reached" "$log"; then
+        echo "QEMU $mode booted, but the PIT did not deliver 100 timer IRQs." >&2
+        cat "$log" >&2
+        exit 1
+    fi
+
+    echo "QEMU $mode boot + framebuffer + timer IRQ test passed."
     cat "$log"
 }
 

@@ -1,5 +1,7 @@
 #include "boot/boot_info.h"
 #include "arch/x86_64/interrupts.h"
+#include "arch/x86_64/pic.h"
+#include "arch/x86_64/pit.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -101,7 +103,11 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
 
     serial_init();
     screen_boot_message(info->framebuffer);
+
+    /* Install all exception/IRQ gates before touching the PIC. */
     interrupts_init();
+    pic_init();
+    pit_init();
 
     serial_write("\ndef-not-linux\n-------------------------\n");
     serial_write("Architecture: x86_64\nLanguage: C + Assembly\nBootloader: ");
@@ -110,9 +116,19 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_u64(info->memory_map_count);
     serial_write("\nFramebuffer: ");
     serial_write(info->framebuffer ? "available" : "unavailable");
-    serial_write("\nIDT: loaded (CPU exceptions 0-31)\n");
-    serial_write("Hardware IRQs: disabled\nBootInfo: valid\nKernel: initialized\nStatus: READY\n");
+    serial_write("\nIDT: loaded (exceptions 0-31, IRQs 32-47)\n");
+    serial_write("PIC: remapped (0x20-0x2F)\n");
+    serial_write("PIT: configured for 100 Hz\n");
+    serial_write("BootInfo: valid\nKernel: initialized\nWaiting for timer IRQs...\n");
 
-    __asm__ volatile("cli" ::: "memory");
-    for (;;) __asm__ volatile("hlt");
+    __asm__ volatile("sti" ::: "memory");
+    for (;;) {
+        __asm__ volatile("hlt");
+        if (pit_get_ticks() >= PIT_FREQUENCY) {
+            __asm__ volatile("cli" ::: "memory");
+            serial_write("PIT: 100 ticks reached\n");
+            serial_write("Hardware IRQs: working\nStatus: READY\n");
+            for (;;) __asm__ volatile("hlt");
+        }
+    }
 }
