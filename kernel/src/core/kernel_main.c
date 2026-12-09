@@ -244,7 +244,7 @@ static void process_self_test(void) {
             image_size, DNL_TASK_PRIORITY_NORMAL, &pid) != 0)
         kernel_test_halt("ELF: validated executable load failed");
 
-    serial_write("ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed\\n");
+    serial_write("ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed\n");
     if (scheduler_create_task(process_test_controller, (void *)(uintptr_t)pid,
             DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
         kernel_test_halt("Process: controller task creation failed");
@@ -271,7 +271,7 @@ static void process_self_test(void) {
     if (!process_test_terminated)
         kernel_test_halt("Process: controller did not finish termination");
 
-    serial_write("Process: parent/child wait and reaping passed\\n");
+    serial_write("Process: parent/child wait and reaping passed\n");
 }
 
 static volatile uint64_t scheduler_test_a;
