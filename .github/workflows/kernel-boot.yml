@@ -38,6 +38,9 @@ jobs:
             g++ binutils make xorriso mtools qemu-system-x86 \
             curl ca-certificates file
 
+      - name: Clean previous build output
+        run: make clean
+
       - name: Download pinned Limine binary release
         run: |
           mkdir -p build/limine
@@ -57,7 +60,6 @@ jobs:
 
       - name: Build kernel ELF and hybrid bootable ISO
         run: |
-          make clean
           make kernel
           make iso
 
