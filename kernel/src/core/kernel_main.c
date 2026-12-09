@@ -187,6 +187,8 @@ static _Noreturn void enter_user_mode_self_test(void) {
 static volatile uint64_t scheduler_test_a;
 static volatile uint64_t scheduler_test_b;
 static volatile uint64_t wait_queue_test_woke;
+static uint64_t scheduler_kill_victim_id;
+static volatile uint64_t scheduler_kill_test_passed;
 static dnl_wait_queue_t scheduler_test_waiters;
 static dnl_mutex_t scheduler_test_mutex;
 
@@ -213,10 +215,26 @@ static void scheduler_waker_test(void *argument) {
     (void)wait_queue_wake_one(&scheduler_test_waiters);
 }
 
+static void scheduler_kill_victim(void *argument) {
+    (void)argument;
+    (void)scheduler_sleep_ticks(10000u);
+    kernel_test_halt("Scheduler: terminated task resumed");
+}
+
+static void scheduler_kill_controller(void *argument) {
+    (void)argument;
+    (void)scheduler_sleep_ticks(3u);
+    if (scheduler_terminate_task(scheduler_kill_victim_id) != 0)
+        kernel_test_halt("Scheduler: explicit task termination failed");
+    scheduler_kill_test_passed = 1;
+}
+
 static void scheduler_self_test(void) {
     scheduler_test_a = 0;
     scheduler_test_b = 0;
     wait_queue_test_woke = 0;
+    scheduler_kill_victim_id = 0;
+    scheduler_kill_test_passed = 0;
     scheduler_init();
     wait_queue_init(&scheduler_test_waiters);
     mutex_init(&scheduler_test_mutex);
@@ -232,6 +250,14 @@ static void scheduler_self_test(void) {
     if (scheduler_create_task(scheduler_waker_test, 0,
                               DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
         kernel_test_halt("Scheduler: waker creation failed");
+    const int victim_id = scheduler_create_task(scheduler_kill_victim, 0,
+                              DNL_TASK_PRIORITY_NORMAL, 1ull);
+    if (victim_id < 0)
+        kernel_test_halt("Scheduler: termination victim creation failed");
+    scheduler_kill_victim_id = (uint64_t)victim_id;
+    if (scheduler_create_task(scheduler_kill_controller, 0,
+                              DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
+        kernel_test_halt("Scheduler: termination controller creation failed");
 }
 
 static void gpu_scheduler_self_test(void) {
@@ -383,10 +409,10 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("BootInfo: valid\nKernel: initialized\nWaiting for scheduler tests...\n");
 
     __asm__ volatile("sti" ::: "memory");
-    while (scheduler_completed_count() < 4u)
+    while (scheduler_completed_count() < 6u)
         __asm__ volatile("hlt" ::: "memory");
 
-    if (scheduler_test_a != 5u || scheduler_test_b != 5u || wait_queue_test_woke != 1u)
+    if (scheduler_test_a != 5u || scheduler_test_b != 5u || wait_queue_test_woke != 1u || scheduler_kill_test_passed != 1u)
         kernel_test_halt("Scheduler: task execution test failed");
 
     serial_write("Scheduler: four kernel tasks completed\n");
