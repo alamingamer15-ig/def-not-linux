@@ -8,6 +8,7 @@
 #define PAGE_LARGE 0x080ull
 #define PAGE_NOCACHE 0x010ull
 #define PAGE_NX (1ull << 63)
+#define PAGE_OWNED (1ull << 9)
 #define USER_SHARED_PDPT_ENTRIES 4u
 
 extern uint64_t page_map_level4[];
@@ -137,6 +138,8 @@ static int map_page_root(uint64_t *root, uint64_t root_physical,
         entry_flags |= PAGE_USER;
     if (flags & DNL_VM_NOCACHE)
         entry_flags |= PAGE_NOCACHE;
+    if (flags & DNL_VM_OWNED)
+        entry_flags |= PAGE_OWNED;
     if (nx_enabled && !(flags & DNL_VM_EXECUTABLE))
         entry_flags |= PAGE_NX;
 
@@ -308,6 +311,7 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
 
     uint64_t flags = DNL_VM_PRESENT | DNL_VM_USER;
     flags |= region->flags & (DNL_VM_WRITABLE | DNL_VM_EXECUTABLE | DNL_VM_NOCACHE);
+    flags |= DNL_VM_OWNED;
     uint64_t *root = (uint64_t *)(uintptr_t)active_space->root_physical;
     if (map_page_root(root, active_space->root_physical, page_address,
                       physical, flags, 1) != 0) {
@@ -338,8 +342,11 @@ int vmm_address_space_unmap_page(dnl_address_space_t *space,
         !(*walk.pte & PAGE_PRESENT) || !(*walk.pte & PAGE_USER))
         return -1;
 
+    const uint64_t old_entry = *walk.pte;
     *walk.pte = 0;
     invalidate_if_active(space->root_physical, virtual_address);
+    if (old_entry & PAGE_OWNED)
+        (void)pmm_free_page(old_entry & PAGE_MASK);
 
     uint64_t *pt = (uint64_t *)(uintptr_t)(*walk.pde & PAGE_MASK);
     uint64_t *pd = (uint64_t *)(uintptr_t)(*walk.pdpte & PAGE_MASK);
@@ -448,7 +455,14 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
             for (unsigned j = 0; j < 512; ++j) {
                 if (!(pd[j] & PAGE_PRESENT) || (pd[j] & PAGE_LARGE))
                     continue;
-                (void)pmm_free_page(pd[j] & PAGE_MASK);
+                const uint64_t pt_physical = pd[j] & PAGE_MASK;
+                uint64_t *pt = (uint64_t *)(uintptr_t)pt_physical;
+                for (unsigned k = 0; k < 512; ++k) {
+                    if ((pt[k] & (PAGE_PRESENT | PAGE_OWNED)) ==
+                        (PAGE_PRESENT | PAGE_OWNED))
+                        (void)pmm_free_page(pt[k] & PAGE_MASK);
+                }
+                (void)pmm_free_page(pt_physical);
             }
             (void)pmm_free_page(pdpt[i] & PAGE_MASK);
         }
