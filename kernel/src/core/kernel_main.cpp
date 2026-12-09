@@ -5,6 +5,7 @@ using namespace dnl::boot;
 namespace {
 
 constexpr uint16_t COM1 = 0x3F8;
+volatile uint64_t boot_memory_map_count = 0;
 
 inline void outb(uint16_t port, uint8_t value) {
     asm volatile("outb %0, %1" : : "a"(value), "Nd"(port));
@@ -82,6 +83,7 @@ void serial_write_u64(uint64_t value) {
         halt();
     }
 
+    boot_memory_map_count = info->memory_map_count;
     serial_init();
 
     serial_write("\ndef-not-linux\n");
@@ -91,7 +93,7 @@ void serial_write_u64(uint64_t value) {
     serial_write("Bootloader: ");
     serial_write(info->bootloader_name ? info->bootloader_name : "Unknown");
     serial_write("\nMemory map entries: ");
-    serial_write_u64(info->memory_map_count);
+    serial_write_u64(boot_memory_map_count);
     serial_write("\nBootInfo: valid\n");
     serial_write("Kernel: initialized\n");
     serial_write("Status: READY\n");
