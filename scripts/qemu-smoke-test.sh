@@ -2,24 +2,46 @@
 set -euo pipefail
 
 ISO="${1:-build/def-not-linux.iso}"
-LOG="build/qemu-serial.log"
 mkdir -p build
 
-set +e
-timeout --signal=TERM 15s qemu-system-x86_64 \
-    -M q35 -cpu qemu64 -m 256M \
-    -cdrom "$ISO" -boot d \
-    -display none -monitor none -serial stdio \
-    -no-reboot -no-shutdown >"$LOG" 2>&1
-qemu_status=$?
-set -e
+run_test() {
+    local mode="$1"
+    shift
+    local log="build/qemu-serial-${mode}.log"
+    set +e
+    timeout --signal=TERM 15s qemu-system-x86_64 \
+        -M q35 -cpu qemu64 -m 256M \
+        "$@" -cdrom "$ISO" -boot d \
+        -display none -monitor none -serial "file:$log" \
+        -no-reboot -no-shutdown
+    local status=$?
+    set -e
 
-if grep -Fq "Status: READY" "$LOG"; then
-    echo "QEMU boot smoke test passed."
-    cat "$LOG"
-    exit 0
+    if grep -Fq "Status: READY" "$log"; then
+        echo "QEMU $mode boot test passed."
+        cat "$log"
+    else
+        echo "QEMU $mode boot test failed (QEMU exit: $status)." >&2
+        cat "$log" >&2
+        exit 1
+    fi
+}
+
+run_test bios
+
+OVMF_CODE="$(find /usr/share/OVMF -maxdepth 1 -type f \
+    \( -name 'OVMF_CODE_4M.fd' -o -name 'OVMF_CODE.fd' \) \
+    -print -quit 2>/dev/null || true)"
+OVMF_VARS_TEMPLATE="$(find /usr/share/OVMF -maxdepth 1 -type f \
+    \( -name 'OVMF_VARS_4M.fd' -o -name 'OVMF_VARS.fd' \) \
+    -print -quit 2>/dev/null || true)"
+
+if [[ -z "$OVMF_CODE" || -z "$OVMF_VARS_TEMPLATE" ]]; then
+    echo "OVMF firmware files not found; cannot run UEFI boot test." >&2
+    exit 1
 fi
 
-echo "QEMU did not reach the kernel READY marker (QEMU exit: $qemu_status)." >&2
-cat "$LOG" >&2
-exit 1
+cp "$OVMF_VARS_TEMPLATE" build/OVMF_VARS.fd
+run_test uefi \
+    -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
+    -drive "if=pflash,format=raw,file=build/OVMF_VARS.fd"
