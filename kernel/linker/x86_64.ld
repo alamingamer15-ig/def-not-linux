@@ -17,18 +17,15 @@ SECTIONS
 {
     . = KERNEL_VIRTUAL_BASE;
 
-    .limine_requests_start ALIGN(8) :
-        AT(ADDR(.limine_requests_start) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
+    .limine_requests_start ALIGN(8) : AT(ADDR(.limine_requests_start) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
         KEEP(*(.limine_requests_start))
     } :requests
 
-    .limine_requests ALIGN(8) :
-        AT(ADDR(.limine_requests) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
+    .limine_requests ALIGN(8) : AT(ADDR(.limine_requests) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
         KEEP(*(.limine_requests))
     } :requests
 
-    .limine_requests_end ALIGN(8) :
-        AT(ADDR(.limine_requests_end) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
+    .limine_requests_end ALIGN(8) : AT(ADDR(.limine_requests_end) - KERNEL_VIRTUAL_BASE + KERNEL_PHYSICAL_BASE) {
         KEEP(*(.limine_requests_end))
     } :requests
 
