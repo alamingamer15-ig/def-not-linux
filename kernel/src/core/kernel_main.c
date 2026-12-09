@@ -699,6 +699,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     memory_self_test();
     kernel_object_self_test();
     kernel_backend_self_test();
+    device_self_test();
 
     /* Load the runtime GDT/TSS before installing IST-backed exception gates. */
     gdt_init();
