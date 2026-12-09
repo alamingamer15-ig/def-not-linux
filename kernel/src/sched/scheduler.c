@@ -29,7 +29,8 @@ static void reclaim_terminated_tasks(void) {
             !task->stack_physical)
             continue;
 
-        (void)pmm_free_page(task->stack_physical);
+        if (pmm_free_page(task->stack_physical) != 0)
+            continue;
         task->id = 0;
         task->stack_physical = 0;
         task->privilege_stack_top = 0;
@@ -73,10 +74,12 @@ static void switch_from_current(void) {
                 ? next->stack_physical + DNL_TASK_STACK_SIZE
                 : (uint64_t)(uintptr_t)boot_stack_top);
         gdt_set_kernel_stack(kernel_stack_top);
-        if (next->address_space)
-            (void)vmm_address_space_activate(next->address_space);
-        else
+        if (next->address_space) {
+            if (vmm_address_space_activate(next->address_space) != 0)
+                for (;;) __asm__ volatile("cli; hlt");
+        } else {
             vmm_activate_kernel();
+        }
         dnl_x86_64_context_switch(&previous->saved_stack_pointer,
                                   next->saved_stack_pointer);
     }
@@ -227,7 +230,8 @@ uint64_t scheduler_reaped_count(void) { return reaped_count; }
 int scheduler_configure_task(uint64_t task_id, dnl_address_space_t *space,
                              uint64_t kernel_stack_top) {
     if (!task_id || !kernel_stack_top ||
-        (kernel_stack_top & 0x0full))
+        (kernel_stack_top & 0x0full) ||
+        (space && !space->root_physical))
         return -1;
     const uint64_t flags = irq_save();
     for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
