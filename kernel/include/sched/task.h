@@ -43,6 +43,8 @@ uint64_t scheduler_current_id(void);
 uint64_t scheduler_ticks(void);
 uint64_t scheduler_task_count(void);
 uint64_t scheduler_completed_count(void);
+uint64_t scheduler_reaped_count(void);
+int scheduler_terminate_task(uint64_t task_id);
 _Noreturn void scheduler_task_trampoline(void);
 
 #endif
