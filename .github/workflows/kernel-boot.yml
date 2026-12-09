@@ -20,19 +20,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            g++ binutils make grub-pc-bin grub-common xorriso mtools qemu-system-x86
+            g++ binutils make grub-pc-bin grub-efi-amd64-bin grub-common \
+            xorriso mtools qemu-system-x86 ovmf
       - name: Clean previous build output
         run: make clean
-      - name: Build kernel ELF and GRUB ISO
+      - name: Build kernel ELF and GRUB BIOS+UEFI ISO
         run: |
           make kernel
           grub-file --is-x86-multiboot2 build/kernel.elf
           make iso
+          xorriso -indev build/def-not-linux.iso -report_el_torito plain
       - name: Verify ELF load segments
         run: |
           readelf -h build/kernel.elf
           readelf -l build/kernel.elf
-      - name: Boot ISO and verify serial marker
+      - name: Boot ISO in BIOS and UEFI modes
         run: bash scripts/qemu-smoke-test.sh build/def-not-linux.iso
       - name: Upload kernel and bootable ISO
         if: success()
@@ -42,6 +44,7 @@ jobs:
           path: |
             build/kernel.elf
             build/def-not-linux.iso
-            build/qemu-serial.log
+            build/qemu-serial-bios.log
+            build/qemu-serial-uefi.log
           if-no-files-found: error
           retention-days: 14
