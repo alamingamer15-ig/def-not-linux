@@ -261,6 +261,12 @@ static volatile uint64_t process_thread_counter_a;
 static volatile uint64_t process_thread_counter_b;
 static uint64_t process_thread_a;
 static uint64_t process_thread_b;
+static dnl_kernel_object_t process_event_object;
+static uint32_t process_event_destroyed;
+static void process_event_destroy(dnl_kernel_object_t *object) {
+    (void)object;
+    ++process_event_destroyed;
+}
 
 static void process_thread_worker_a(void *argument) {
     (void)argument;
@@ -292,6 +298,12 @@ static void process_test_controller(void *argument) {
     serial_write("Ring 3: user-mode execution confirmed\n");
     if (process_terminate(pid, 42) != 0)
         kernel_test_halt("Process: termination failed");
+    if (process_event_object.references != 1u)
+        kernel_test_halt("Process: handle table was not closed on exit");
+    dnl_object_put(&process_event_object);
+    if (process_event_destroyed != 1u)
+        kernel_test_halt("Process: owned object was not released");
+    serial_write("Process resources: per-process handles closed on exit\\n");
     process_test_terminated = 1;
 }
 
