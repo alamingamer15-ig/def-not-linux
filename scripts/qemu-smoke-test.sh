@@ -19,6 +19,7 @@ run_test() {
 
     local required=(
         "Status: READY"
+        "Ring 3: user-mode execution confirmed"
         "Framebuffer: available"
         "PMM: allocation/free passed"
         "VMM: kernel mapping and user address-space isolation passed"
