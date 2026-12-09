@@ -21,6 +21,7 @@ run_test() {
         "Status: READY"
         "Page fault: demand-zero mapping recovered"
         "Ring 3: user-mode execution confirmed"
+        "Process: parent/child wait and reaping passed"
         "Framebuffer: available"
         "PMM: allocation/free passed"
         "VMM: kernel mapping and user address-space isolation passed"
