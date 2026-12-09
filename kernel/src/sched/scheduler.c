@@ -38,8 +38,6 @@ static void reclaim_terminated_tasks(void) {
         task->entry = 0;
         task->argument = 0;
         task->wake_deadline = 0;
-        task->privilege_stack_top = 0;
-        task->address_space = 0;
         task->state = DNL_TASK_UNUSED;
         ++reaped_count;
     }
