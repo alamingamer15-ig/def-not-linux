@@ -6,8 +6,7 @@
 static dnl_task_t tasks[DNL_TASK_MAX];
 static dnl_task_t bootstrap_task;
 static dnl_task_t *current_task;
-static dnl_task_t *retired_task;
-static uint64_t next_task_id, tick_count, created_count, completed_count;
+static uint64_t next_task_id, tick_count, created_count, completed_count, reaped_count;
 static uint32_t scan_cursor;
 
 extern void dnl_x86_64_context_switch(uint64_t *old_stack, uint64_t new_stack);
@@ -22,16 +21,22 @@ static void irq_restore(uint64_t flags) {
     if (flags & (1ull << 9))
         __asm__ volatile("sti" ::: "memory");
 }
-static void reclaim_retired_stack(void) {
-    if (retired_task && retired_task->stack_physical) {
-        (void)pmm_free_page(retired_task->stack_physical);
-        retired_task->stack_physical = 0;
-        retired_task->saved_stack_pointer = 0;
-        retired_task->entry = 0;
-        retired_task->argument = 0;
-        retired_task->wake_deadline = 0;
-        retired_task->state = DNL_TASK_UNUSED;
-        retired_task = 0;
+static void reclaim_terminated_tasks(void) {
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
+        dnl_task_t *task = &tasks[i];
+        if (task == current_task || task->state != DNL_TASK_TERMINATED ||
+            !task->stack_physical)
+            continue;
+
+        (void)pmm_free_page(task->stack_physical);
+        task->id = 0;
+        task->stack_physical = 0;
+        task->saved_stack_pointer = 0;
+        task->entry = 0;
+        task->argument = 0;
+        task->wake_deadline = 0;
+        task->state = DNL_TASK_UNUSED;
+        ++reaped_count;
     }
 }
 static dnl_task_t *choose_next(void) {
@@ -87,9 +92,8 @@ void scheduler_init(void) {
     bootstrap_task.entry = 0;
     bootstrap_task.argument = 0;
     current_task = &bootstrap_task;
-    retired_task = 0;
     next_task_id = 1;
-    tick_count = created_count = completed_count = 0;
+    tick_count = created_count = completed_count = reaped_count = 0;
     scan_cursor = 0;
     irq_restore(flags);
 }
@@ -140,13 +144,9 @@ void scheduler_tick(void) {
             task->state = DNL_TASK_READY;
         }
     }
-    reclaim_retired_stack();
+    reclaim_terminated_tasks();
     if (current_task->state == DNL_TASK_RUNNING)
         current_task->state = DNL_TASK_READY;
-    if (current_task != &bootstrap_task &&
-        current_task->state == DNL_TASK_TERMINATED &&
-        current_task->stack_physical)
-        retired_task = current_task;
     switch_from_current();
 }
 
@@ -207,6 +207,30 @@ uint64_t scheduler_current_id(void) { return current_task ? current_task->id : 0
 uint64_t scheduler_ticks(void) { return tick_count; }
 uint64_t scheduler_task_count(void) { return created_count; }
 uint64_t scheduler_completed_count(void) { return completed_count; }
+uint64_t scheduler_reaped_count(void) { return reaped_count; }
+
+int scheduler_terminate_task(uint64_t task_id) {
+    if (!task_id)
+        return -1;
+    const uint64_t flags = irq_save();
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
+        dnl_task_t *task = &tasks[i];
+        if (task->id != task_id)
+            continue;
+        if (task == current_task ||
+            (task->state != DNL_TASK_READY && task->state != DNL_TASK_BLOCKED)) {
+            irq_restore(flags);
+            return -1;
+        }
+        task->state = DNL_TASK_TERMINATED;
+        task->wake_deadline = 0;
+        ++completed_count;
+        irq_restore(flags);
+        return 0;
+    }
+    irq_restore(flags);
+    return -1;
+}
 
 _Noreturn void scheduler_task_trampoline(void) {
     __asm__ volatile("sti" ::: "memory");
