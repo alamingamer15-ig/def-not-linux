@@ -17,12 +17,12 @@ typedef struct {
     uint64_t pid;
     uint64_t parent_pid;
     uint64_t task_id;
-    uint64_t kernel_stack_physical;
     uint64_t entry;
     uint64_t user_stack_top;
     int exit_status;
     process_state_t state;
     dnl_address_space_t address_space;
+    uint8_t kernel_interrupt_stack[16384] __attribute__((aligned(16)));
 } process_t;
 
 static process_t processes[PROCESS_MAX];
@@ -54,7 +54,6 @@ static void clear_process(process_t *process) {
     process->pid = 0;
     process->parent_pid = 0;
     process->task_id = 0;
-    process->kernel_stack_physical = 0;
     process->entry = 0;
     process->user_stack_top = 0;
     process->exit_status = 0;
@@ -116,11 +115,7 @@ int process_create_user(uint64_t parent_pid, const uint8_t *image,
     process->user_stack_top = DNL_USER_VIRTUAL_BASE + 3u * DNL_PAGE_SIZE;
 
     const uint64_t code_page = pmm_alloc_page();
-    process->kernel_stack_physical = pmm_alloc_page();
-    if (!code_page || !process->kernel_stack_physical) {
-        if (code_page) (void)pmm_free_page(code_page);
-        if (process->kernel_stack_physical)
-            (void)pmm_free_page(process->kernel_stack_physical);
+    if (!code_page) {
         clear_process(process);
         irq_restore(flags);
         return -1;
@@ -133,21 +128,28 @@ int process_create_user(uint64_t parent_pid, const uint8_t *image,
     for (uint64_t i = 0; i < image_size; ++i)
         destination[i] = image[i];
 
-    if (vmm_address_space_create(&process->address_space) != 0 ||
-        vmm_address_space_map_page(&process->address_space,
+    if (vmm_address_space_create(&process->address_space) != 0) {
+        (void)pmm_free_page(code_page);
+        clear_process(process);
+        irq_restore(flags);
+        return -1;
+    }
+    if (vmm_address_space_map_page(&process->address_space,
             DNL_USER_VIRTUAL_BASE, code_page,
-            DNL_VM_PRESENT | DNL_VM_USER | DNL_VM_EXECUTABLE | DNL_VM_OWNED) != 0 ||
-        vmm_address_space_add_region(&process->address_space,
+            DNL_VM_PRESENT | DNL_VM_USER | DNL_VM_EXECUTABLE | DNL_VM_OWNED) != 0) {
+        vmm_address_space_destroy(&process->address_space);
+        (void)pmm_free_page(code_page);
+        clear_process(process);
+        irq_restore(flags);
+        return -1;
+    }
+    if (vmm_address_space_add_region(&process->address_space,
             DNL_USER_VIRTUAL_BASE + DNL_PAGE_SIZE, DNL_PAGE_SIZE,
             DNL_VM_USER | DNL_VM_WRITABLE | DNL_VM_DEMAND_ZERO) != 0 ||
         vmm_address_space_add_region(&process->address_space,
             DNL_USER_VIRTUAL_BASE + 2u * DNL_PAGE_SIZE, DNL_PAGE_SIZE,
             DNL_VM_USER | DNL_VM_WRITABLE | DNL_VM_DEMAND_ZERO) != 0) {
-        if (process->address_space.root_physical)
-            vmm_address_space_destroy(&process->address_space);
-        else
-            (void)pmm_free_page(code_page);
-        (void)pmm_free_page(process->kernel_stack_physical);
+        vmm_address_space_destroy(&process->address_space);
         clear_process(process);
         irq_restore(flags);
         return -1;
@@ -157,11 +159,11 @@ int process_create_user(uint64_t parent_pid, const uint8_t *image,
                                                priority, 1ull);
     if (task_id < 0 ||
         scheduler_configure_task((uint64_t)task_id, &process->address_space,
-            process->kernel_stack_physical + DNL_PAGE_SIZE) != 0) {
+            (uint64_t)(uintptr_t)(process->kernel_interrupt_stack +
+                                  sizeof(process->kernel_interrupt_stack))) != 0) {
         if (task_id > 0)
             (void)scheduler_terminate_task((uint64_t)task_id);
         vmm_address_space_destroy(&process->address_space);
-        (void)pmm_free_page(process->kernel_stack_physical);
         clear_process(process);
         irq_restore(flags);
         return -1;
@@ -185,9 +187,6 @@ int process_terminate(uint64_t pid, int exit_status) {
     }
 
     vmm_address_space_destroy(&process->address_space);
-    if (process->kernel_stack_physical)
-        (void)pmm_free_page(process->kernel_stack_physical);
-    process->kernel_stack_physical = 0;
     process->task_id = 0;
     process->state = PROCESS_EXITED;
     process->exit_status = exit_status;
