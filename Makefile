@@ -1,23 +1,22 @@
-CXX ?= g++
+CC ?= gcc
 LD ?= ld
 
 BUILD_DIR := build
 KERNEL := $(BUILD_DIR)/kernel.elf
 ISO := $(BUILD_DIR)/def-not-linux.iso
 
-CPP_SOURCES := $(shell find kernel/src -type f -name '*.cpp' | sort)
+C_SOURCES := $(shell find kernel/src -type f -name '*.c' | sort)
 ASM_SOURCES := $(shell find kernel/src -type f -name '*.S' | sort)
-OBJECTS := $(patsubst %.cpp,$(BUILD_DIR)/obj/%.o,$(CPP_SOURCES)) \
-	       $(patsubst %.S,$(BUILD_DIR)/obj/%.o,$(ASM_SOURCES))
-DEPS := $(patsubst %.cpp,$(BUILD_DIR)/obj/%.d,$(CPP_SOURCES))
+OBJECTS := $(patsubst %.c,$(BUILD_DIR)/obj/%.o,$(C_SOURCES)) \
+           $(patsubst %.S,$(BUILD_DIR)/obj/%.o,$(ASM_SOURCES))
+DEPS := $(patsubst %.c,$(BUILD_DIR)/obj/%.d,$(C_SOURCES))
 
 CPPFLAGS := -Ikernel/include
-CXXFLAGS := -std=c++23 -O2 -Wall -Wextra -Wpedantic \
-	-ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics \
-	-fno-use-cxa-atexit -fno-stack-protector -fno-pic -fno-pie \
-	-fno-asynchronous-unwind-tables -fno-unwind-tables -fno-builtin \
-	-m64 -mcmodel=small -mno-red-zone -mgeneral-regs-only \
-	-mno-mmx -mno-sse -mno-sse2
+CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic \
+    -ffreestanding -fno-builtin -fno-stack-protector \
+    -fno-pic -fno-pie -fno-asynchronous-unwind-tables \
+    -fno-unwind-tables -m64 -mcmodel=small -mno-red-zone \
+    -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2
 
 .PHONY: all kernel iso run clean
 
@@ -29,13 +28,13 @@ $(KERNEL): $(OBJECTS) kernel/linker/x86_64.ld
 	    -T kernel/linker/x86_64.ld --build-id=none -o $@ $(OBJECTS)
 	@file $@
 
-$(BUILD_DIR)/obj/%.o: %.cpp
+$(BUILD_DIR)/obj/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
 
 $(BUILD_DIR)/obj/%.o: %.S
 	@mkdir -p $(dir $@)
-	$(CXX) -m64 -ffreestanding -fno-pic -fno-pie -c $< -o $@
+	$(CC) -m64 -ffreestanding -fno-pic -fno-pie -c $< -o $@
 
 iso: $(ISO)
 $(ISO): $(KERNEL) grub/grub.cfg scripts/make-iso.sh
