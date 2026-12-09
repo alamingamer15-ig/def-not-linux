@@ -1,6 +1,7 @@
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/pic.h"
+#include "time/timer.h"
 
 #define PIT_CHANNEL0 0x40u
 #define PIT_COMMAND  0x43u
@@ -14,6 +15,7 @@ static inline void outb(uint16_t port, uint8_t value) {
 
 static void pit_irq_handler(void) {
     ++ticks;
+    dnl_timer_tick(ticks);
 }
 
 void pit_init(void) {
