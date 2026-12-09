@@ -19,6 +19,7 @@ run_test() {
 
     local required=(
         "Status: READY"
+        "Page fault: demand-zero mapping recovered"
         "Ring 3: user-mode execution confirmed"
         "Framebuffer: available"
         "PMM: allocation/free passed"
