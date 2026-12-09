@@ -10,8 +10,7 @@ _start:
     b arm64_entry
     .word 0xd503201f
     .quad 0x0000000000080000
-    /* Image size is zero: the loader treats it as unspecified. */
-    .quad 0
+    .quad __image_size
     .quad 0
     .quad 0
     .quad 0
