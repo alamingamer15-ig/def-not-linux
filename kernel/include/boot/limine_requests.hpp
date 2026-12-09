@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include "boot/boot_info.hpp"
 
 namespace dnl::boot::limine {
 
@@ -38,11 +39,7 @@ struct HhdmRequest {
     HhdmResponse* response;
 };
 
-struct MemoryMapEntry {
-    uint64_t base;
-    uint64_t length;
-    uint64_t type;
-};
+using MemoryMapEntry = dnl::boot::MemoryRegion;
 
 struct MemoryMapResponse {
     uint64_t revision;
