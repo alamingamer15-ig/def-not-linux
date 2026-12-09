@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ISO="\${1:-build/def-not-linux.iso}"
+ISO="${1:-build/def-not-linux.iso}"
 LOG="build/qemu-serial.log"
 mkdir -p build
 
