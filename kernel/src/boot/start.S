@@ -78,6 +78,25 @@ _start:
     movl $0xc0000080, %ecx
     rdmsr
     orl $(1 << 8), %eax
+    pushl %eax
+    pushl %edx
+    movl $0x80000000, %eax
+    cpuid
+    cmpl $0x80000001, %eax
+    jb .Lnx_restore
+    movl $0x80000001, %eax
+    cpuid
+    testl $(1 << 20), %edx
+    jz .Lnx_restore
+    popl %edx
+    popl %eax
+    orl $(1 << 11), %eax
+    jmp .Lnx_write
+.Lnx_restore:
+    popl %edx
+    popl %eax
+.Lnx_write:
+    movl $0xc0000080, %ecx
     wrmsr
     movl %cr0, %eax
     orl $(1 << 31), %eax
