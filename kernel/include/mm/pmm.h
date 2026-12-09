@@ -11,5 +11,6 @@ uint64_t pmm_alloc_page(void);
 int pmm_free_page(uint64_t physical_address);
 uint64_t pmm_total_pages(void);
 uint64_t pmm_free_pages(void);
+uint64_t pmm_allocated_pages(void);
 
 #endif

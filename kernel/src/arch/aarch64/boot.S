@@ -10,7 +10,8 @@ _start:
     b arm64_entry
     .word 0xd503201f
     .quad 0x0000000000080000
-    .quad __image_end - __image_start
+    /* Zero means the image size is unspecified in the Image header. */
+    .quad 0
     .quad 0
     .quad 0
     .quad 0
