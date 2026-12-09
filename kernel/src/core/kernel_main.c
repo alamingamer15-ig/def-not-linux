@@ -422,7 +422,31 @@ static void process_self_test(void) {
         kernel_test_halt("ELF: validated executable load failed");
 
     serial_write("ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed\n");
-    process_thread_counter_a = process_thread_counter_b = 0;\n    if (dnl_thread_create(pid, process_thread_worker_a, 0,\n            DNL_TASK_PRIORITY_NORMAL, &process_thread_a) != 0 ||\n        dnl_thread_create(pid, process_thread_worker_b, 0,\n            DNL_TASK_PRIORITY_NORMAL, &process_thread_b) != 0)\n        kernel_test_halt("Threads: process-owned thread creation failed");\n    dnl_handle_table_t *process_handles = process_get_handle_table(pid);\n    dnl_kernel_object_t process_event;\n    uint32_t process_event_handle = 0;\n    dnl_object_init(&process_event, DNL_OBJECT_EVENT, 0);\n    if (!process_handles || dnl_handle_install(process_handles, &process_event,\n            DNL_OBJECT_RIGHT_WAIT | DNL_OBJECT_RIGHT_DUP,\n            &process_event_handle) != 0 ||\n        !dnl_handle_lookup_ref(process_handles, process_event_handle,\n            DNL_OBJECT_EVENT, DNL_OBJECT_RIGHT_WAIT))\n        kernel_test_halt("Process: per-process handle table failed");\n    dnl_object_put(dnl_handle_lookup_ref(process_handles, process_event_handle,\n            DNL_OBJECT_EVENT, DNL_OBJECT_RIGHT_WAIT));\n    if (scheduler_create_task(process_test_controller, (void *)(uintptr_t)pid,
+    process_thread_counter_a = 0;
+    process_thread_counter_b = 0;
+    if (dnl_thread_create(pid, process_thread_worker_a, 0,
+            DNL_TASK_PRIORITY_NORMAL, &process_thread_a) != 0 ||
+        dnl_thread_create(pid, process_thread_worker_b, 0,
+            DNL_TASK_PRIORITY_NORMAL, &process_thread_b) != 0)
+        kernel_test_halt("Threads: process-owned thread creation failed");
+
+    dnl_handle_table_t *process_handles = process_get_handle_table(pid);
+    uint32_t process_event_handle = 0;
+    process_event_destroyed = 0;
+    dnl_object_init(&process_event_object, DNL_OBJECT_EVENT,
+                    process_event_destroy);
+    if (!process_handles || dnl_handle_install(process_handles,
+            &process_event_object,
+            DNL_OBJECT_RIGHT_WAIT | DNL_OBJECT_RIGHT_DUP,
+            &process_event_handle) != 0)
+        kernel_test_halt("Process: per-process handle installation failed");
+    dnl_kernel_object_t *process_event_ref = dnl_handle_lookup_ref(
+        process_handles, process_event_handle, DNL_OBJECT_EVENT,
+        DNL_OBJECT_RIGHT_WAIT);
+    if (!process_event_ref)
+        kernel_test_halt("Process: per-process handle lookup failed");
+    dnl_object_put(process_event_ref);
+    if (scheduler_create_task(process_test_controller, (void *)(uintptr_t)pid,
             DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
         kernel_test_halt("Process: controller task creation failed");
 
