@@ -18,7 +18,7 @@ struct MultibootMemoryMapTag {
 struct MultibootMemoryMapEntry {
     uint64_t address; uint64_t length; uint32_t type; uint32_t reserved;
 };
-struct MultibootFramebufferTag {
+struct __attribute__((packed)) MultibootFramebufferTag {
     uint32_t type;
     uint32_t size;
     uint64_t address;
