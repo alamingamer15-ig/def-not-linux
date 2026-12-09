@@ -2,6 +2,7 @@
 #define DNL_SCHED_TASK_H
 
 #include <stdint.h>
+#include "mm/vmm.h"
 
 #define DNL_TASK_MAX 16u
 #define DNL_TASK_STACK_SIZE 4096u
@@ -25,7 +26,9 @@ typedef struct {
     uint8_t cpu_id;
     uint64_t affinity;
     uint64_t stack_physical;
+    uint64_t privilege_stack_top;
     uint64_t saved_stack_pointer;
+    dnl_address_space_t *address_space;
     uint64_t wake_deadline;
     dnl_task_entry_t entry;
     void *argument;
@@ -45,6 +48,8 @@ uint64_t scheduler_task_count(void);
 uint64_t scheduler_completed_count(void);
 uint64_t scheduler_reaped_count(void);
 int scheduler_terminate_task(uint64_t task_id);
+int scheduler_configure_task(uint64_t task_id, dnl_address_space_t *space,
+                             uint64_t kernel_stack_top);
 _Noreturn void scheduler_task_trampoline(void);
 
 #endif
