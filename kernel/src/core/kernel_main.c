@@ -415,7 +415,8 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     if (scheduler_test_a != 5u || scheduler_test_b != 5u || wait_queue_test_woke != 1u || scheduler_kill_test_passed != 1u)
         kernel_test_halt("Scheduler: task execution test failed");
 
-    serial_write("Scheduler: four kernel tasks completed\n");
+    serial_write("Scheduler: six kernel tasks completed\n");
+    serial_write("Scheduler: explicit termination/reaping passed\n");
     serial_write("Blocking/wakeup: wait queue passed\n");
     serial_write("Mutex: lock/unlock passed\n");
     serial_write("GPU scheduler: priority ordering passed\n");
@@ -423,6 +424,8 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     while (pit_get_ticks() < PIT_FREQUENCY)
         __asm__ volatile("hlt" ::: "memory");
 
+    if (scheduler_reaped_count() != scheduler_task_count())
+        kernel_test_halt("Scheduler: terminated task stack leak detected");
     serial_write("Scheduler: terminated task stacks reclaimed\n");
     __asm__ volatile("cli" ::: "memory");
     serial_write("PIT: 100 ticks reached\n");
