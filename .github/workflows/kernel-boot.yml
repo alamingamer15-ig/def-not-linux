@@ -57,7 +57,7 @@ jobs:
           bash scripts/qemu-i686-smoke-test.sh build/def-not-linux-i686.iso
           bash scripts/qemu-aarch64-smoke-test.sh build/kernel-aarch64.img
       - name: Upload kernel and bootable outputs
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: def-not-linux-x86_64-i686-aarch64-boot-outputs
@@ -72,5 +72,5 @@ jobs:
             build/qemu-serial-uefi.log
             build/qemu-serial-i686.log
             build/qemu-serial-aarch64.log
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
