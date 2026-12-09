@@ -196,7 +196,7 @@ static void memory_self_test(void) {
         kernel_test_halt("Heap: free/double-free validation failed");
     if (heap_used_bytes() != 0)
         kernel_test_halt("Heap: coalescing/accounting failed");
-    serial_write("Heap: allocation/reallocation/coalescing passed\\n");
+    serial_write("Heap: allocation/reallocation/coalescing passed\n");
     const uint64_t page = pmm_alloc_page();
     if (!page || (page & 0xfffu))
         kernel_test_halt("PMM: allocation failed");
@@ -292,7 +292,8 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_u64(pmm_free_pages());
     serial_write("\nFramebuffer: ");
     serial_write(info->framebuffer ? "available" : "unavailable");
-    serial_write("\nIDT: all 256 vectors installed\n");
+    serial_write("\nGDT/TSS: loaded; DF/NMI/MCE IST stacks active\n");
+    serial_write("IDT: all 256 vectors installed\n");
     serial_write("PIC: remapped (0x20-0x2F)\n");
     serial_write("Local APIC: ");
     serial_write(apic_ready ? "enabled (legacy PIC retained)" : "unavailable");
