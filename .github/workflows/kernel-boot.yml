@@ -1,91 +1,44 @@
 name: Kernel build and QEMU boot
-
 on:
   push:
     branches: [main]
-    paths:
-      - 'kernel/**'
-      - 'limine/**'
-      - 'scripts/**'
-      - 'Makefile'
-      - '.github/workflows/kernel-boot.yml'
+    paths: ['kernel/**', 'grub/**', 'scripts/**', 'Makefile', '.github/workflows/kernel-boot.yml']
   pull_request:
-    paths:
-      - 'kernel/**'
-      - 'limine/**'
-      - 'scripts/**'
-      - 'Makefile'
-      - '.github/workflows/kernel-boot.yml'
+    paths: ['kernel/**', 'grub/**', 'scripts/**', 'Makefile', '.github/workflows/kernel-boot.yml']
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build-and-boot:
     name: Build x86_64 kernel and boot in QEMU
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-
       - name: Install build and emulator dependencies
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            g++ binutils make xorriso mtools qemu-system-x86 \
-            curl ca-certificates file
-
+            g++ binutils make grub-pc-bin grub-common xorriso mtools qemu-system-x86
       - name: Clean previous build output
         run: make clean
-
-      - name: Download pinned Limine binary release
-        shell: bash
-        run: |
-          set -euxo pipefail
-          mkdir -p build/limine
-          curl --fail --location --retry 3 \
-            https://github.com/limine-bootloader/limine/releases/download/v12.11.3/limine-binary.tar.gz \
-            --output /tmp/limine-binary.tar.gz
-          echo "1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6  /tmp/limine-binary.tar.gz" | sha256sum --check
-          tar -tzf /tmp/limine-binary.tar.gz | tee /tmp/limine-archive-files.txt
-          tar -xzf /tmp/limine-binary.tar.gz -C build/limine
-          echo "Extracted Limine files:"
-          find build/limine -type f -printf '%P\n' | sort
-          for f in limine limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; do
-            source_file="$(find build/limine -type f -iname "$f" -print -quit)"
-            if [[ -z "$source_file" ]]; then
-              echo "Required Limine asset '$f' not found in release archive." >&2
-              cat /tmp/limine-archive-files.txt >&2
-              exit 1
-            fi
-            if [[ "$source_file" != "build/limine/$f" ]]; then
-              cp "$source_file" "build/limine/$f"
-            fi
-          done
-          chmod +x build/limine/limine
-
-      - name: Build kernel ELF and hybrid bootable ISO
+      - name: Build kernel ELF and GRUB ISO
         run: |
           make kernel
+          grub-file --is-x86-multiboot2 build/kernel.elf
           make iso
-
       - name: Verify ELF load segments
         run: |
           readelf -h build/kernel.elf
           readelf -l build/kernel.elf
-          test "$(readelf -h build/kernel.elf | awk '/Entry point address:/ {print $4}')" != ""
-
       - name: Boot ISO and verify serial marker
         run: bash scripts/qemu-smoke-test.sh build/def-not-linux.iso
-
       - name: Upload kernel and bootable ISO
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: def-not-linux-x86_64-boot
+          name: def-not-linux-x86_64-grub-boot
           path: |
             build/kernel.elf
             build/def-not-linux.iso
