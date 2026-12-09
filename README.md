@@ -37,8 +37,8 @@ kernel foundations beyond the initial boot path:
 - **Task scheduling:** preemptive priority-based scheduling, context switching,
   task blocking/wakeup, mutexes, and wait queues.
 - **Process management:** process creation, parent/child relationships,
-  termination, waiting, and reaping. The current test exercises a small raw
-  and reaping. A freestanding C++23 ELF64 loader now validates static x86_64
+  termination, waiting, and reaping. A freestanding C++23 ELF64 loader now
+  validates static x86_64
   executables, maps `PT_LOAD` segments, zero-fills BSS, enforces W^X, and
   builds an initial user stack.
 - **User-memory boundary:** checked user-range validation and
@@ -75,7 +75,7 @@ feature-equivalent to x86_64.
 
 ## Build
 
-Install GCC, GNU binutils, make, GRUB tools, xorriso, mtools, QEMU x86 and ARM
+Install GCC, G++, GNU binutils, make, GRUB tools, xorriso, mtools, QEMU x86 and ARM
 system emulators, and the AArch64 cross compiler/binutils.
 
     make kernel kernel-i686 kernel-aarch64 image-aarch64
