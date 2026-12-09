@@ -1,0 +1,164 @@
+#include "proc/thread.h"
+
+#include "proc/process.h"
+#include "sched/task.h"
+#include "mm/vmm.h"
+
+typedef enum {
+    THREAD_FREE = 0,
+    THREAD_RUNNING,
+    THREAD_EXITED
+} thread_state_t;
+
+typedef struct {
+    uint64_t tid;
+    uint64_t owner_pid;
+    thread_state_t state;
+    int exit_code;
+    dnl_thread_entry_t entry;
+    void *argument;
+    uint8_t kernel_stack[8192] __attribute__((aligned(16)));
+} thread_record_t;
+
+static thread_record_t threads[DNL_THREAD_MAX];
+
+static uint64_t irq_save(void) {
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    return flags;
+}
+
+static void irq_restore(uint64_t flags) {
+    if (flags & (1ull << 9))
+        __asm__ volatile("sti" ::: "memory");
+}
+
+static thread_record_t *find_thread(uint64_t tid) {
+    if (!tid) return 0;
+    for (uint32_t i = 0; i < DNL_THREAD_MAX; ++i)
+        if (threads[i].state != THREAD_FREE && threads[i].tid == tid)
+            return &threads[i];
+    return 0;
+}
+
+static void thread_trampoline(void *argument) {
+    thread_record_t *thread = (thread_record_t *)argument;
+    if (!thread || thread->state != THREAD_RUNNING || !thread->entry)
+        return;
+    thread->entry(thread->argument);
+    const uint64_t flags = irq_save();
+    if (thread->state == THREAD_RUNNING) {
+        thread->exit_code = 0;
+        thread->state = THREAD_EXITED;
+    }
+    irq_restore(flags);
+}
+
+int dnl_thread_create(uint64_t owner_pid, dnl_thread_entry_t entry,
+                      void *argument, uint8_t priority, uint64_t *tid_out) {
+    if (!owner_pid || !entry || !tid_out) return -1;
+    dnl_address_space_t *space = process_get_address_space(owner_pid);
+    if (!space) return -1;
+
+    const uint64_t flags = irq_save();
+    thread_record_t *thread = 0;
+    for (uint32_t i = 0; i < DNL_THREAD_MAX; ++i) {
+        if (threads[i].state == THREAD_FREE) {
+            thread = &threads[i];
+            break;
+        }
+    }
+    if (!thread) {
+        irq_restore(flags);
+        return -1;
+    }
+
+    thread->owner_pid = owner_pid;
+    thread->state = THREAD_RUNNING;
+    thread->exit_code = 0;
+    thread->entry = entry;
+    thread->argument = argument;
+
+    const int task_id = scheduler_create_task(thread_trampoline, thread,
+                                               priority, 1ull);
+    if (task_id < 0 ||
+        scheduler_configure_task((uint64_t)task_id, space,
+            (uint64_t)(uintptr_t)(thread->kernel_stack +
+                                  sizeof(thread->kernel_stack))) != 0) {
+        if (task_id > 0) (void)scheduler_terminate_task((uint64_t)task_id);
+        thread->state = THREAD_FREE;
+        thread->owner_pid = 0;
+        thread->entry = 0;
+        thread->argument = 0;
+        irq_restore(flags);
+        return -1;
+    }
+
+    thread->tid = (uint64_t)task_id;
+    *tid_out = thread->tid;
+    irq_restore(flags);
+    return 0;
+}
+
+int dnl_thread_join(uint64_t tid, int *exit_code) {
+    if (!tid || !exit_code || !scheduler_current_id()) return -1;
+    for (;;) {
+        const uint64_t flags = irq_save();
+        thread_record_t *thread = find_thread(tid);
+        if (!thread) {
+            irq_restore(flags);
+            return -1;
+        }
+        if (thread->state == THREAD_EXITED) {
+            *exit_code = thread->exit_code;
+            thread->state = THREAD_FREE;
+            thread->tid = 0;
+            thread->owner_pid = 0;
+            thread->entry = 0;
+            thread->argument = 0;
+            irq_restore(flags);
+            return 0;
+        }
+        irq_restore(flags);
+        if (scheduler_sleep_ticks(1u) != 0)
+            return -1;
+    }
+}
+
+int dnl_thread_terminate(uint64_t tid) {
+    const uint64_t flags = irq_save();
+    thread_record_t *thread = find_thread(tid);
+    if (!thread || thread->state != THREAD_RUNNING ||
+        scheduler_terminate_task(tid) != 0) {
+        irq_restore(flags);
+        return -1;
+    }
+    thread->exit_code = -1;
+    thread->state = THREAD_EXITED;
+    irq_restore(flags);
+    return 0;
+}
+
+void dnl_thread_terminate_process(uint64_t owner_pid) {
+    if (!owner_pid) return;
+    for (uint32_t i = 0; i < DNL_THREAD_MAX; ++i) {
+        const uint64_t flags = irq_save();
+        thread_record_t *thread = &threads[i];
+        const uint64_t tid = thread->state == THREAD_RUNNING &&
+            thread->owner_pid == owner_pid ? thread->tid : 0;
+        irq_restore(flags);
+        if (tid) (void)dnl_thread_terminate(tid);
+    }
+}
+
+uint32_t dnl_thread_count(uint64_t owner_pid) {
+    if (!owner_pid) return 0;
+    uint32_t count = 0;
+    const uint64_t flags = irq_save();
+    for (uint32_t i = 0; i < DNL_THREAD_MAX; ++i)
+        if (threads[i].state != THREAD_FREE &&
+            threads[i].owner_pid == owner_pid)
+            ++count;
+    irq_restore(flags);
+    return count;
+}
