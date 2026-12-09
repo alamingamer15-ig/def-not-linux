@@ -500,7 +500,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     scheduler_self_test();
 
     serial_write("\ndef-not-linux\n-------------------------\n");
-    serial_write("Architecture: x86_64\nLanguage: C + Assembly\nBootloader: ");
+    serial_write("Architecture: x86_64\nLanguage: C + C++23 + Assembly\nBootloader: ");
     serial_write(info->bootloader_name ? info->bootloader_name : "Unknown");
     serial_write("\nMemory map entries: ");
     serial_u64(info->memory_map_count);
