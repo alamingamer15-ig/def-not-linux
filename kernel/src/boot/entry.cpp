@@ -42,8 +42,7 @@ extern "C" [[noreturn]] void kernel_entry() {
     info.architecture = Architecture::X86_64;
     info.hhdm_offset = hhdm->offset;
     info.memory_map_count = memory_map->entry_count;
-    info.memory_map =
-        reinterpret_cast<MemoryRegion* const*>(memory_map->entries);
+    info.memory_map = memory_map->entries;
     info.bootloader_name = loader ? loader->name : nullptr;
     info.bootloader_version = loader ? loader->version : nullptr;
     info.command_line = command_line ? command_line->command_line : nullptr;
