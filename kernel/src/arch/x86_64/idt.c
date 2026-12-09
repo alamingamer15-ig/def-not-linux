@@ -21,10 +21,10 @@ extern void isr_spurious(void);
 
 static struct idt_entry idt[256];
 
-static void idt_set_gate(uint8_t vector, uintptr_t handler) {
+static void idt_set_gate(uint8_t vector, uintptr_t handler, uint8_t ist) {
     idt[vector].offset_low = (uint16_t)(handler & 0xffffu);
     idt[vector].selector = 0x08;
-    idt[vector].ist = 0;
+    idt[vector].ist = (uint8_t)(ist & 0x07u);
     idt[vector].attributes = 0x8e;
     idt[vector].offset_middle = (uint16_t)((handler >> 16) & 0xffffu);
     idt[vector].offset_high = (uint32_t)(handler >> 32);
@@ -33,16 +33,21 @@ static void idt_set_gate(uint8_t vector, uintptr_t handler) {
 
 void interrupts_init(void) {
     for (uint32_t i = 0; i < 256; ++i)
-        idt_set_gate((uint8_t)i, (uintptr_t)isr_default);
+        idt_set_gate((uint8_t)i, (uintptr_t)isr_default, 0);
 
-    for (uint8_t i = 0; i < 48; ++i)
-        idt_set_gate(i, (uintptr_t)isr_stub_table[i]);
+    for (uint8_t i = 0; i < 48; ++i) {
+        uint8_t ist = 0;
+        if (i == 2u) ist = 2u;       /* NMI */
+        else if (i == 8u) ist = 1u;  /* Double fault */
+        else if (i == 18u) ist = 3u; /* Machine check */
+        idt_set_gate(i, (uintptr_t)isr_stub_table[i], ist);
+    }
 
     /* The APIC spurious vector must return without sending an EOI. */
-    idt_set_gate(0xffu, (uintptr_t)isr_spurious);
+    idt_set_gate(0xffu, (uintptr_t)isr_spurious, 0);
 
     const struct idt_pointer pointer = {
-        .limit = (uint16_t)(sizeof(idt) - 1),
+        .limit = (uint16_t)(sizeof(idt) - 1u),
         .base = (uint64_t)(uintptr_t)idt
     };
     __asm__ volatile("lidt %0" : : "m"(pointer) : "memory");
