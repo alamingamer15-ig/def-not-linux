@@ -1,13 +1,11 @@
-/* Explicit cooperative context primitive for future blocking/yield paths.
- * Preemptive switching currently returns an interrupt-frame pointer from C
- * and restores it in isr.S, so this routine is not yet on the hot path.
+/* Switch kernel stacks while preserving the SysV AMD64 callee-saved set.
+ * rdi = saved RSP slot for the outgoing task; rsi = incoming task RSP.
  */
 .section .text
 .code64
 .global dnl_x86_64_context_switch
 .type dnl_x86_64_context_switch, @function
 dnl_x86_64_context_switch:
-    /* rdi = address of old RSP slot, rsi = new RSP */
     pushq %rbp
     pushq %rbx
     pushq %r12

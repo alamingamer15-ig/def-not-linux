@@ -25,7 +25,7 @@ typedef struct {
     uint8_t cpu_id;
     uint64_t affinity;
     uint64_t stack_physical;
-    void *saved_frame;
+    uint64_t saved_stack_pointer;
     dnl_task_entry_t entry;
     void *argument;
 } dnl_task_t;
@@ -33,7 +33,7 @@ typedef struct {
 void scheduler_init(void);
 int scheduler_create_task(dnl_task_entry_t entry, void *argument,
                           uint8_t priority, uint64_t affinity);
-void *scheduler_tick(void *interrupt_frame);
+void scheduler_tick(void);
 uint64_t scheduler_ticks(void);
 uint64_t scheduler_task_count(void);
 uint64_t scheduler_completed_count(void);

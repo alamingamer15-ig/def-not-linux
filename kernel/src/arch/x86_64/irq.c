@@ -10,26 +10,23 @@ void irq_register_handler(uint8_t irq, dnl_irq_handler_t handler) {
         handlers[irq] = handler;
 }
 
-void *irq_dispatch(const dnl_interrupt_frame_t *frame) {
+void irq_dispatch(const dnl_interrupt_frame_t *frame) {
     if (!frame || frame->vector < 32u || frame->vector > 47u)
-        return (void *)frame;
+        return;
 
     const uint8_t irq = (uint8_t)(frame->vector - 32u);
-
     if (pic_is_spurious(irq)) {
         lapic_eoi();
-        return (void *)frame;
+        return;
     }
 
     if (handlers[irq])
         handlers[irq]();
 
-    void *resume_frame = (void *)frame;
-    if (irq == 0u)
-        resume_frame = scheduler_tick((void *)frame);
-
     pic_send_eoi(irq);
-    /* Required when legacy PIC interrupts arrive through LAPIC ExtINT. */
+    /* Acknowledge the hardware interrupt before a task context switch. */
     lapic_eoi();
-    return resume_frame;
+
+    if (irq == 0u)
+        scheduler_tick();
 }

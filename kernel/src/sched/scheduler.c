@@ -1,10 +1,6 @@
 #include "sched/task.h"
-#include "arch/x86_64/context.h"
 #include "cpu/scheduler.h"
 #include "mm/pmm.h"
-
-#define DNL_KERNEL_CODE_SELECTOR 0x08ull
-#define DNL_INITIAL_RFLAGS 0x202ull
 
 static dnl_task_t tasks[DNL_TASK_MAX];
 static dnl_task_t bootstrap_task;
@@ -15,6 +11,8 @@ static uint64_t tick_count;
 static uint64_t created_count;
 static uint64_t completed_count;
 static uint32_t scan_cursor;
+
+extern void dnl_x86_64_context_switch(uint64_t *old_stack, uint64_t new_stack);
 
 static uint64_t irq_save(void) {
     uint64_t flags;
@@ -31,7 +29,7 @@ static void reclaim_retired_stack(void) {
     if (retired_task && retired_task->stack_physical) {
         (void)pmm_free_page(retired_task->stack_physical);
         retired_task->stack_physical = 0;
-        retired_task->saved_frame = 0;
+        retired_task->saved_stack_pointer = 0;
         retired_task->entry = 0;
         retired_task->argument = 0;
         retired_task->state = DNL_TASK_UNUSED;
@@ -44,7 +42,7 @@ void scheduler_init(void) {
     for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
         tasks[i].state = DNL_TASK_UNUSED;
         tasks[i].stack_physical = 0;
-        tasks[i].saved_frame = 0;
+        tasks[i].saved_stack_pointer = 0;
     }
 
     bootstrap_task.id = 0;
@@ -53,7 +51,7 @@ void scheduler_init(void) {
     bootstrap_task.cpu_id = 0;
     bootstrap_task.affinity = 1;
     bootstrap_task.stack_physical = 0;
-    bootstrap_task.saved_frame = 0;
+    bootstrap_task.saved_stack_pointer = 0;
     bootstrap_task.entry = 0;
     bootstrap_task.argument = 0;
 
@@ -107,22 +105,23 @@ int scheduler_create_task(dnl_task_entry_t entry, void *argument,
     task->entry = entry;
     task->argument = argument;
 
-    uintptr_t stack_top = (uintptr_t)stack + DNL_TASK_STACK_SIZE;
-    stack_top -= sizeof(uint64_t); /* SysV AMD64 function-entry alignment. */
-    dnl_x86_64_context_t *frame =
-        (dnl_x86_64_context_t *)(stack_top - sizeof(dnl_x86_64_context_t));
-    for (uint32_t i = 0; i < sizeof(*frame) / sizeof(uint64_t); ++i)
-        ((uint64_t *)frame)[i] = 0;
-
-    frame->rdi = (uint64_t)(uintptr_t)argument;
-    frame->rip = (uint64_t)(uintptr_t)scheduler_task_trampoline;
-    frame->cs = DNL_KERNEL_CODE_SELECTOR;
-    frame->rflags = DNL_INITIAL_RFLAGS;
-    task->saved_frame = frame;
+    /*
+     * context_switch.S pops six callee-saved registers and then RETs.
+     * The synthetic frame makes that RET enter the trampoline with the
+     * SysV AMD64 function-entry alignment (RSP % 16 == 8).
+     */
+    uintptr_t stack_top = (uintptr_t)stack + DNL_TASK_STACK_SIZE - sizeof(uint64_t);
+    uint64_t *initial = (uint64_t *)stack_top;
+    initial -= 7;
+    for (uint32_t i = 0; i < 6; ++i)
+        initial[i] = 0;
+    initial[6] = (uint64_t)(uintptr_t)scheduler_task_trampoline;
+    task->saved_stack_pointer = (uint64_t)(uintptr_t)initial;
 
     ++created_count;
+    const int id = (int)task->id;
     irq_restore(flags);
-    return (int)task->id;
+    return id;
 }
 
 static dnl_task_t *choose_next(void) {
@@ -145,34 +144,32 @@ static dnl_task_t *choose_next(void) {
         return selected;
     }
 
-    if (bootstrap_task.state == DNL_TASK_READY)
-        return &bootstrap_task;
     return &bootstrap_task;
 }
 
-void *scheduler_tick(void *interrupt_frame) {
-    if (!interrupt_frame || !current_task)
-        return interrupt_frame;
+void scheduler_tick(void) {
+    if (!current_task)
+        return;
 
     ++tick_count;
     reclaim_retired_stack();
 
-    current_task->saved_frame = interrupt_frame;
-    if (current_task->state == DNL_TASK_RUNNING)
-        current_task->state = DNL_TASK_READY;
+    dnl_task_t *previous = current_task;
+    if (previous->state == DNL_TASK_RUNNING)
+        previous->state = DNL_TASK_READY;
 
-    if (current_task != &bootstrap_task &&
-        current_task->state == DNL_TASK_TERMINATED &&
-        current_task->stack_physical)
-        retired_task = current_task;
+    if (previous != &bootstrap_task &&
+        previous->state == DNL_TASK_TERMINATED &&
+        previous->stack_physical)
+        retired_task = previous;
 
     dnl_task_t *next = choose_next();
-    if (!next)
-        next = &bootstrap_task;
-
     next->state = DNL_TASK_RUNNING;
     current_task = next;
-    return next->saved_frame ? next->saved_frame : interrupt_frame;
+
+    if (next != previous)
+        dnl_x86_64_context_switch(&previous->saved_stack_pointer,
+                                  next->saved_stack_pointer);
 }
 
 uint64_t scheduler_ticks(void) { return tick_count; }
@@ -181,6 +178,9 @@ uint64_t scheduler_completed_count(void) { return completed_count; }
 uint64_t scheduler_current_id(void) { return current_task ? current_task->id : 0; }
 
 _Noreturn void scheduler_task_trampoline(void) {
+    /* New tasks start outside an IRET frame, so enable IRQs explicitly. */
+    __asm__ volatile("sti" ::: "memory");
+
     dnl_task_t *task = current_task;
     if (task && task->entry)
         task->entry(task->argument);
@@ -193,7 +193,7 @@ _Noreturn void scheduler_task_trampoline(void) {
     }
     irq_restore(flags);
 
-    /* The next timer interrupt switches away; this stack is reclaimed later. */
+    /* A timer interrupt switches away; the stack is reclaimed on a later tick. */
     for (;;) {
         __asm__ volatile("sti; hlt" ::: "memory");
     }

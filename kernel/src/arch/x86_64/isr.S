@@ -146,8 +146,7 @@ irq_common:
     movq %rsp, %r12
     andq $-16, %rsp
     call irq_dispatch
-    /* irq_dispatch may select a different task's saved interrupt frame. */
-    movq %rax, %rsp
+    movq %r12, %rsp
     RESTORE_REGISTERS
 
 .section .rodata
