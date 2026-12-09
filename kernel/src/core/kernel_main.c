@@ -214,7 +214,7 @@ static void kernel_backend_self_test(void) {
         kernel_test_halt("Backend: timer cancel failed");
     dnl_object_put(&backend_test_timer.object);
 
-    serial_write("Backend: events, IPC ports, timers, spinlocks and rwlocks passed\\n");
+    serial_write("Backend: events, IPC ports, timers, spinlocks and rwlocks passed\n");
 }
 
 static _Noreturn void kernel_test_halt(const char *reason);
