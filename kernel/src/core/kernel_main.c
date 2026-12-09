@@ -9,6 +9,7 @@
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "mm/vmm.h"
+#include "mm/uaccess.h"
 #include "sched/task.h"
 #include "cpu/scheduler.h"
 #include "gpu/scheduler.h"
@@ -324,17 +325,37 @@ static void memory_self_test(void) {
     if (vmm_address_space_translate(&user_space, user_virtual) != user_page ||
         vmm_translate(user_virtual) != 0)
         kernel_test_halt("VMM: address-space isolation failed");
+    if (vmm_address_space_map_page(&user_space, user_virtual + DNL_PAGE_SIZE,
+            user_page, DNL_VM_PRESENT | DNL_VM_USER) != 0)
+        kernel_test_halt("VMM: read-only user page mapping failed");
     if (vmm_user_range_valid(&user_space, user_virtual, 8u, 0) != 0 ||
         vmm_user_range_valid(&user_space, user_virtual, 8u, 1) != 0 ||
-        vmm_user_range_valid(&user_space, user_virtual, DNL_PAGE_SIZE + 1u, 0) == 0)
+        vmm_user_range_valid(&user_space, user_virtual + DNL_PAGE_SIZE, 8u, 0) != 0 ||
+        vmm_user_range_valid(&user_space, user_virtual + DNL_PAGE_SIZE, 8u, 1) == 0 ||
+        vmm_user_range_valid(&user_space, user_virtual + 2u * DNL_PAGE_SIZE, 8u, 0) == 0)
         kernel_test_halt("VMM: user range validation failed");
+
+    uint64_t copied_value = 0;
+    const uint64_t initial_value = 0x444e4c5553455255ull;
+    const uint64_t updated_value = 0x5550444154454455ull;
+    *(volatile uint64_t *)(uintptr_t)user_page = initial_value;
+    if (copy_from_user(&user_space, &copied_value, user_virtual,
+                       sizeof(copied_value)) != 0 ||
+        copied_value != initial_value ||
+        copy_to_user(&user_space, user_virtual, &updated_value,
+                     sizeof(updated_value)) != 0 ||
+        copy_to_user(&user_space, user_virtual + DNL_PAGE_SIZE,
+                     &updated_value, sizeof(updated_value)) == 0 ||
+        copy_from_user(&user_space, &copied_value,
+                       user_virtual + 2u * DNL_PAGE_SIZE,
+                       sizeof(copied_value)) == 0)
+        kernel_test_halt("UACCESS: permission/range validation failed");
 
     if (vmm_address_space_activate(&user_space) != 0)
         kernel_test_halt("VMM: address-space activation failed");
-    *(volatile uint64_t *)(uintptr_t)user_virtual = 0x444e4c5553455255ull;
+    if (*(volatile uint64_t *)(uintptr_t)user_virtual != updated_value)
+        kernel_test_halt("UACCESS: copy_to_user data mismatch");
     vmm_activate_kernel();
-    if (*(volatile uint64_t *)(uintptr_t)user_page != 0x444e4c5553455255ull)
-        kernel_test_halt("VMM: active address-space write failed");
 
     if (vmm_address_space_unmap_page(&user_space, user_virtual) != 0 ||
         vmm_address_space_translate(&user_space, user_virtual) != 0)
