@@ -112,9 +112,10 @@ static dnl_mutex_t scheduler_test_mutex;
 static void scheduler_test_worker(void *argument) {
     volatile uint64_t *counter = (volatile uint64_t *)argument;
     for (uint32_t i = 0; i < 5; ++i) {
-        (void)scheduler_sleep_ticks(2u);
         mutex_lock(&scheduler_test_mutex);
         ++(*counter);
+        /* Hold the sleepable mutex across a block to exercise contention. */
+        (void)scheduler_sleep_ticks(1u);
         mutex_unlock(&scheduler_test_mutex);
     }
 }
@@ -256,12 +257,12 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("Scheduler: four kernel tasks completed\n");
     serial_write("Blocking/wakeup: wait queue passed\n");
     serial_write("Mutex: lock/unlock passed\n");
-    serial_write("Scheduler: terminated task stacks reclaimed\n");
     serial_write("GPU scheduler: priority ordering passed\n");
 
     while (pit_get_ticks() < PIT_FREQUENCY)
         __asm__ volatile("hlt" ::: "memory");
 
+    serial_write("Scheduler: terminated task stacks reclaimed\n");
     __asm__ volatile("cli" ::: "memory");
     serial_write("PIT: 100 ticks reached\n");
     serial_write("Hardware IRQs: working\nMemory management: working\n");
