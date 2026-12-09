@@ -19,7 +19,7 @@ This project does not claim that Linux drivers are currently supported.
 ## Current direction
 
 - Architectures: x86_64, i686 (32-bit x86), and AArch64 (arm64). No ARMv7 target.
-- Kernel languages: C and assembly only.
+- Kernel languages: C and assembly for the existing core; C++23 is enabled for the x86_64 ELF loader.
 - Kernel design: modular monolithic.
 - Compatibility goal: Linux userspace first, with Linux driver compatibility treated as a separate and substantially larger project.
 - Boot: GRUB 2 with Multiboot2 for x86_64 and i686; native AArch64 Image-header entry for AArch64.
@@ -38,7 +38,9 @@ kernel foundations beyond the initial boot path:
   task blocking/wakeup, mutexes, and wait queues.
 - **Process management:** process creation, parent/child relationships,
   termination, waiting, and reaping. The current test exercises a small raw
-  user image; this is not yet a general executable loader.
+  and reaping. A freestanding C++23 ELF64 loader now validates static x86_64
+  executables, maps `PT_LOAD` segments, zero-fills BSS, enforces W^X, and
+  builds an initial user stack.
 - **User-memory boundary:** checked user-range validation and
   `copy_from_user` / `copy_to_user` operations, with QEMU smoke-test coverage.
 - **Kernel heap:** an initial kernel heap allocator is present; it is not yet a
@@ -48,8 +50,10 @@ kernel foundations beyond the initial boot path:
 
 Ring 3 describes the CPU's unprivileged execution level. The kernel can enter
 Ring 3 and run a test program, but that does **not** mean a complete userspace
-environment exists. The syscall interface, ELF loader, VFS, file descriptors,
-standard runtime/libraries, and user-space shell are not implemented yet.
+environment exists. The syscall interface, VFS, file descriptors, standard
+runtime/libraries, and user-space shell are not implemented yet. The ELF loader
+currently supports static x86_64 `ET_EXEC` images only; dynamic linking,
+relocations, interpreters, and argument/environment vectors remain future work.
 
 The current implementation is still early OS development, not a Linux-equivalent
 kernel. In particular, SMP support, robust TLB shootdowns, a scalable physical
@@ -86,8 +90,9 @@ Image is written to build/kernel-aarch64.img.
 GitHub Actions builds all three architecture targets, verifies ELF/Image headers,
 boots x86_64 BIOS+UEFI, i686 BIOS, and AArch64 virt in QEMU, and checks each
 target's expected serial boot marker. The x86_64 QEMU smoke tests also check
-the demand-zero page-fault path, Ring 3 execution, process wait/reaping, and
-validated user-memory copies. Successful runs upload kernel outputs and serial
+the demand-zero page-fault path, Ring 3 execution through a loaded ELF64 image,
+ELF header validation, `PT_LOAD` mapping, BSS zeroing, W^X rejection, process
+wait/reaping, and validated user-memory copies. Successful runs upload kernel outputs and serial
 logs as an artifact.
 
 See docs/boot-contract.md for the boot boundary and initialization contract.
