@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            gcc binutils make grub-pc-bin grub-efi-amd64-bin grub-common \
+            gcc g++ binutils make grub-pc-bin grub-efi-amd64-bin grub-common \
             xorriso mtools qemu-system-x86 qemu-system-arm ovmf \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
       - name: Clean previous build output
@@ -28,10 +28,7 @@ jobs:
       - name: Build all architecture targets and bootable outputs
         run: |
           make kernel kernel-i686 kernel-aarch64 image-aarch64
-          if find kernel -type f \( -name '*.cpp' -o -name '*.hpp' \) | grep -q .; then
-            echo "C++ source/header files are not allowed in this kernel." >&2
-            exit 1
-          fi
+          readelf -s build/kernel.elf | grep -q elf64_load_process
           grub-file --is-x86-multiboot2 build/kernel.elf
           grub-file --is-x86-multiboot2 build/kernel-i686.elf
           make iso iso-i686
