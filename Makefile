@@ -37,7 +37,7 @@ $(BUILD_DIR)/obj/%.o: %.cpp
 iso: $(ISO)
 
 $(ISO): $(KERNEL) limine/limine.conf scripts/make-iso.sh
-	LIMINE_DIR="$${LIMINE_DIR:-build/limine}" scripts/make-iso.sh "$(KERNEL)" "$@"
+	LIMINE_DIR=build/limine bash scripts/make-iso.sh "$(KERNEL)" "$@"
 
 run: $(ISO)
 	qemu-system-x86_64 -M q35 -m 256M -cdrom $(ISO) -boot d \
