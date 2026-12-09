@@ -1,0 +1,118 @@
+/* GRUB enters Multiboot2 kernels in 32-bit protected mode. */
+.section .multiboot2,"a"
+.balign 8
+multiboot2_header:
+    .long 0xe85250d6
+    .long 0
+    .long multiboot2_header_end - multiboot2_header
+    .long -(0xe85250d6 + (multiboot2_header_end - multiboot2_header))
+    .short 0
+    .short 0
+    .long 8
+multiboot2_header_end:
+
+.section .text.boot,"ax"
+.code32
+.global _start
+.type _start, @function
+_start:
+    cli
+    cld
+    cmpl $0x36d76289, %eax
+    jne boot_halt
+    movl %eax, boot_magic
+    movl %ebx, boot_info_ptr
+
+    /* Identity-map the first GiB with 2 MiB pages. */
+    movl $page_directory, %edi
+    xorl %eax, %eax
+    movl $512, %ecx
+    rep stosl
+
+    movl $page_directory, %edi
+    xorl %ecx, %ecx
+1:
+    movl %ecx, %eax
+    shll $21, %eax
+    orl $0x83, %eax
+    movl %eax, (%edi,%ecx,8)
+    movl $0, 4(%edi,%ecx,8)
+    incl %ecx
+    cmpl $512, %ecx
+    jne 1b
+
+    movl $page_directory, %eax
+    orl $0x3, %eax
+    movl %eax, page_directory_pointer
+    movl $0, page_directory_pointer+4
+
+    movl $page_directory_pointer, %eax
+    orl $0x3, %eax
+    movl %eax, page_map_level4
+    movl $0, page_map_level4+4
+
+    movl $page_map_level4, %eax
+    movl %eax, %cr3
+
+    movl %cr4, %eax
+    orl $(1 << 5), %eax
+    movl %eax, %cr4
+
+    movl $0xc0000080, %ecx
+    rdmsr
+    orl $(1 << 8), %eax
+    wrmsr
+
+    movl %cr0, %eax
+    orl $(1 << 31), %eax
+    movl %eax, %cr0
+
+    lgdt gdt_pointer
+    ljmp $0x08, $long_mode_entry
+
+.code64
+long_mode_entry:
+    movw $0x10, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %ss
+    xorw %ax, %ax
+    movw %ax, %fs
+    movw %ax, %gs
+
+    leaq boot_stack_top(%rip), %rsp
+    andq $-16, %rsp
+    movl boot_magic(%rip), %edi
+    movl boot_info_ptr(%rip), %esi
+    call kernel_entry
+
+boot_halt:
+    cli
+2:
+    hlt
+    jmp 2b
+
+.balign 8
+gdt:
+    .quad 0
+    .quad 0x00af9a000000ffff
+    .quad 0x00cf92000000ffff
+gdt_end:
+gdt_pointer:
+    .word gdt_end - gdt - 1
+    .long gdt
+
+.section .data
+.balign 8
+boot_magic: .long 0
+boot_info_ptr: .long 0
+.balign 4096
+page_map_level4: .skip 4096
+page_directory_pointer: .skip 4096
+page_directory: .skip 4096
+
+.section .bss
+.balign 16
+boot_stack:
+    .skip 65536
+boot_stack_top:
