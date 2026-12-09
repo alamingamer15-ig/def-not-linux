@@ -1,0 +1,35 @@
+/* x86_64 ring-3 transition and a tiny position-independent user test. */
+.section .text
+.code64
+.global dnl_x86_64_enter_user_mode
+.type dnl_x86_64_enter_user_mode, @function
+dnl_x86_64_enter_user_mode:
+    cli
+    cld
+    movw $0x1b, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    xorw %ax, %ax
+    movw %ax, %fs
+    movw %ax, %gs
+    pushq $0x1b
+    pushq %rsi
+    pushq $0x202
+    pushq $0x23
+    pushq %rdi
+    iretq
+.size dnl_x86_64_enter_user_mode, .-dnl_x86_64_enter_user_mode
+
+.section .rodata.user_test,"a"
+.balign 16
+.global dnl_user_test_start
+.global dnl_user_test_end
+dnl_user_test_start:
+    movabsq $0x0000000100001000, %rdi
+1:
+    incl (%rdi)
+    pause
+    jmp 1b
+dnl_user_test_end:
+
+.section .note.GNU-stack,"",@progbits
