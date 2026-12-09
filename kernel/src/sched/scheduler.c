@@ -1,6 +1,7 @@
 #include "sched/task.h"
 #include "cpu/scheduler.h"
 #include "mm/pmm.h"
+#include "arch/x86_64/gdt.h"
 
 static dnl_task_t tasks[DNL_TASK_MAX];
 static dnl_task_t bootstrap_task;
@@ -10,6 +11,7 @@ static uint64_t next_task_id, tick_count, created_count, completed_count;
 static uint32_t scan_cursor;
 
 extern void dnl_x86_64_context_switch(uint64_t *old_stack, uint64_t new_stack);
+extern uint8_t boot_stack_top[];
 
 static uint64_t irq_save(void) {
     uint64_t flags;
@@ -56,6 +58,10 @@ static void switch_from_current(void) {
     dnl_task_t *next = choose_next();
     next->state = DNL_TASK_RUNNING;
     current_task = next;
+    const uint64_t kernel_stack_top = next->stack_physical
+        ? next->stack_physical + DNL_TASK_STACK_SIZE
+        : (uint64_t)(uintptr_t)boot_stack_top;
+    gdt_set_kernel_stack(kernel_stack_top);
     if (next != previous)
         dnl_x86_64_context_switch(&previous->saved_stack_pointer,
                                   next->saved_stack_pointer);
