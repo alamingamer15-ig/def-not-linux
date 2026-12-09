@@ -10,7 +10,7 @@ _start:
     b arm64_entry
     .word 0xd503201f
     .quad 0x0000000000080000
-    /* Zero means the image size is unspecified in the Image header. */
+    /* Image size is zero: the loader treats it as unspecified. */
     .quad 0
     .quad 0
     .quad 0
@@ -30,3 +30,5 @@ arm64_entry:
 arm64_boot_stack:
     .skip 16384
 arm64_boot_stack_top:
+
+.section .note.GNU-stack,"",%progbits
