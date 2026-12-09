@@ -10,21 +10,27 @@ run_test() {
     local log="build/qemu-serial-${mode}.log"
     set +e
     timeout --signal=TERM 15s qemu-system-x86_64 \
-        -M q35 -cpu qemu64 -m 256M \
+        -M q35 -cpu qemu64 -m 256M -vga std \
         "$@" -cdrom "$ISO" -boot d \
         -display none -monitor none -serial "file:$log" \
         -no-reboot -no-shutdown
     local status=$?
     set -e
 
-    if grep -Fq "Status: READY" "$log"; then
-        echo "QEMU $mode boot test passed."
-        cat "$log"
-    else
+    if ! grep -Fq "Status: READY" "$log"; then
         echo "QEMU $mode boot test failed (QEMU exit: $status)." >&2
         cat "$log" >&2
         exit 1
     fi
+
+    if ! grep -Fq "Framebuffer: available" "$log"; then
+        echo "QEMU $mode booted, but GRUB did not provide a usable framebuffer." >&2
+        cat "$log" >&2
+        exit 1
+    fi
+
+    echo "QEMU $mode boot + framebuffer test passed."
+    cat "$log"
 }
 
 run_test bios
