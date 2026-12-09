@@ -79,8 +79,14 @@ void pmm_init(const dnl_boot_info_t *info) {
     reserve_range(0, DNL_KERNEL_BASE);
     reserve_range((uint64_t)(uintptr_t)__kernel_start,
                   (uint64_t)(__kernel_end - __kernel_start));
-    if (info)
+    if (info) {
         reserve_range(info->bootloader_info_address, info->bootloader_info_size);
+        if (info->framebuffer) {
+            const uint64_t fb_size =
+                (uint64_t)info->framebuffer->pitch * info->framebuffer->height;
+            reserve_range(info->framebuffer->address, fb_size);
+        }
+    }
     reserve_range(0, DNL_PAGE_SIZE);
 
     for (uint64_t page = 0; page < DNL_MAX_PHYSICAL_PAGES; ++page) {
