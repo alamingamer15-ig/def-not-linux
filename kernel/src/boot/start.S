@@ -6,7 +6,6 @@ multiboot2_header:
     .long 0
     .long multiboot2_header_end - multiboot2_header
     .long -(0xe85250d6 + (multiboot2_header_end - multiboot2_header))
-    /* Request a 32-bit RGB framebuffer, preferably 800x600. */
     .short 5
     .short 0
     .long 20
@@ -14,7 +13,6 @@ multiboot2_header:
     .long 600
     .long 32
     .balign 8
-    /* End tag */
     .short 0
     .short 0
     .long 8
@@ -123,6 +121,7 @@ gdt_pointer:
 boot_magic: .long 0
 boot_info_ptr: .long 0
 .balign 4096
+.global page_map_level4
 page_map_level4: .skip 4096
 page_directory_pointer: .skip 4096
 page_directory_0: .skip 4096

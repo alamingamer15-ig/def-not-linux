@@ -2,6 +2,9 @@
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/pit.h"
+#include "arch/x86_64/apic.h"
+#include "mm/pmm.h"
+#include "mm/vmm.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -93,6 +96,39 @@ static void screen_boot_message(const dnl_framebuffer_t *fb) {
     draw_text(fb, 32, 32 + 25 * scale, "STATUS: READY", 0x00ffffff, scale);
 }
 
+static _Noreturn void kernel_test_halt(const char *reason) {
+    serial_write(reason);
+    serial_write("\nKERNEL TEST FAILED\n");
+    __asm__ volatile("cli" ::: "memory");
+    for (;;) __asm__ volatile("hlt");
+}
+
+static void memory_self_test(void) {
+    const uint64_t page = pmm_alloc_page();
+    if (!page || (page & 0xfffu))
+        kernel_test_halt("PMM: allocation failed");
+    if (pmm_free_page(page) != 0)
+        kernel_test_halt("PMM: free failed");
+
+    const uint64_t mapped_page = pmm_alloc_page();
+    if (!mapped_page)
+        kernel_test_halt("VMM: backing allocation failed");
+
+    const uint64_t test_virtual = 0x0000004000000000ull;
+    if (vmm_map_page(test_virtual, mapped_page,
+                     DNL_VM_PRESENT | DNL_VM_WRITABLE) != 0)
+        kernel_test_halt("VMM: map failed");
+    if (vmm_translate(test_virtual) != mapped_page)
+        kernel_test_halt("VMM: translation failed");
+    if (vmm_unmap_page(test_virtual) != 0)
+        kernel_test_halt("VMM: unmap failed");
+    if (pmm_free_page(mapped_page) != 0)
+        kernel_test_halt("VMM: backing page release failed");
+
+    serial_write("PMM: allocation/free passed\n");
+    serial_write("VMM: map/translate/unmap passed\n");
+}
+
 _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     if (!info || info->structure_size < sizeof(dnl_boot_info_t) ||
         info->version != BOOT_INFO_VERSION ||
@@ -104,9 +140,16 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_init();
     screen_boot_message(info->framebuffer);
 
-    /* Install all exception/IRQ gates before touching the PIC. */
+    pmm_init(info);
+    vmm_init();
+    if (pmm_free_pages() == 0)
+        kernel_test_halt("PMM: no usable physical pages");
+    memory_self_test();
+
+    /* Install all exception/IRQ gates before touching interrupt controllers. */
     interrupts_init();
     pic_init();
+    const int apic_ready = lapic_init();
     pit_init();
 
     serial_write("\ndef-not-linux\n-------------------------\n");
@@ -114,11 +157,15 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write(info->bootloader_name ? info->bootloader_name : "Unknown");
     serial_write("\nMemory map entries: ");
     serial_u64(info->memory_map_count);
+    serial_write("\nPMM free pages: ");
+    serial_u64(pmm_free_pages());
     serial_write("\nFramebuffer: ");
     serial_write(info->framebuffer ? "available" : "unavailable");
-    serial_write("\nIDT: loaded (exceptions 0-31, IRQs 32-47)\n");
+    serial_write("\nIDT: all 256 vectors installed\n");
     serial_write("PIC: remapped (0x20-0x2F)\n");
-    serial_write("PIT: configured for 100 Hz\n");
+    serial_write("Local APIC: ");
+    serial_write(apic_ready ? "enabled (legacy PIC retained)" : "unavailable");
+    serial_write("\nPIT: configured for 100 Hz\n");
     serial_write("BootInfo: valid\nKernel: initialized\nWaiting for timer IRQs...\n");
 
     __asm__ volatile("sti" ::: "memory");
@@ -127,7 +174,8 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
         if (pit_get_ticks() >= PIT_FREQUENCY) {
             __asm__ volatile("cli" ::: "memory");
             serial_write("PIT: 100 ticks reached\n");
-            serial_write("Hardware IRQs: working\nStatus: READY\n");
+            serial_write("Hardware IRQs: working\nMemory management: working\n");
+            serial_write("Interrupt controllers: initialized\nStatus: READY\n");
             for (;;) __asm__ volatile("hlt");
         }
     }

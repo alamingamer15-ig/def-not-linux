@@ -43,6 +43,7 @@ _Noreturn void kernel_entry(uint32_t magic, uintptr_t multiboot_info) {
     if (info->total_size < sizeof(*info))
         boot_halt();
 
+    const uint64_t multiboot_size = info->total_size;
     const char *bootloader_name = "GRUB";
     const char *command_line = 0;
     uint64_t region_count = 0;
@@ -116,7 +117,9 @@ _Noreturn void kernel_entry(uint32_t magic, uintptr_t multiboot_info) {
         .bootloader_name = bootloader_name,
         .bootloader_version = 0,
         .command_line = command_line,
-        .framebuffer = has_framebuffer ? &framebuffer : 0
+        .framebuffer = has_framebuffer ? &framebuffer : 0,
+        .bootloader_info_address = multiboot_info,
+        .bootloader_info_size = multiboot_size
     };
     kernel_main(&boot_info);
 }

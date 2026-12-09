@@ -16,6 +16,8 @@ struct __attribute__((packed)) idt_pointer {
 };
 
 extern void *isr_stub_table[48];
+extern void isr_default(void);
+extern void isr_spurious(void);
 
 static struct idt_entry idt[256];
 
@@ -30,19 +32,14 @@ static void idt_set_gate(uint8_t vector, uintptr_t handler) {
 }
 
 void interrupts_init(void) {
-    for (uint32_t i = 0; i < 256; ++i) {
-        idt[i].offset_low = 0;
-        idt[i].selector = 0;
-        idt[i].ist = 0;
-        idt[i].attributes = 0;
-        idt[i].offset_middle = 0;
-        idt[i].offset_high = 0;
-        idt[i].reserved = 0;
-    }
+    for (uint32_t i = 0; i < 256; ++i)
+        idt_set_gate((uint8_t)i, (uintptr_t)isr_default);
 
-    /* CPU exceptions 0-31 and remapped PIC IRQs 32-47. */
     for (uint8_t i = 0; i < 48; ++i)
         idt_set_gate(i, (uintptr_t)isr_stub_table[i]);
+
+    /* The APIC spurious vector must return without sending an EOI. */
+    idt_set_gate(0xffu, (uintptr_t)isr_spurious);
 
     const struct idt_pointer pointer = {
         .limit = (uint16_t)(sizeof(idt) - 1),

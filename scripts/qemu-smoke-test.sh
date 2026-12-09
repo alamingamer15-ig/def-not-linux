@@ -17,25 +17,30 @@ run_test() {
     local status=$?
     set -e
 
-    if ! grep -Fq "Status: READY" "$log"; then
-        echo "QEMU $mode boot test failed (QEMU exit: $status)." >&2
+    local required=(
+        "Status: READY"
+        "Framebuffer: available"
+        "PMM: allocation/free passed"
+        "VMM: map/translate/unmap passed"
+        "IDT: all 256 vectors installed"
+        "PIT: 100 ticks reached"
+        "Memory management: working"
+    )
+    for expected in "${required[@]}"; do
+        if ! grep -Fq "$expected" "$log"; then
+            echo "QEMU $mode boot test missing: $expected (QEMU exit: $status)." >&2
+            cat "$log" >&2
+            exit 1
+        fi
+    done
+
+    if ! grep -Fq "Local APIC: enabled" "$log"; then
+        echo "QEMU $mode did not initialize the Local APIC (QEMU exit: $status)." >&2
         cat "$log" >&2
         exit 1
     fi
 
-    if ! grep -Fq "Framebuffer: available" "$log"; then
-        echo "QEMU $mode booted, but GRUB did not provide a usable framebuffer." >&2
-        cat "$log" >&2
-        exit 1
-    fi
-
-    if ! grep -Fq "PIT: 100 ticks reached" "$log"; then
-        echo "QEMU $mode booted, but the PIT did not deliver 100 timer IRQs." >&2
-        cat "$log" >&2
-        exit 1
-    fi
-
-    echo "QEMU $mode boot + framebuffer + timer IRQ test passed."
+    echo "QEMU $mode boot + PMM + VMM + IDT + APIC + timer IRQ tests passed."
     cat "$log"
 }
 

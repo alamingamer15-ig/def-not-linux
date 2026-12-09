@@ -80,8 +80,18 @@ IRQ_STUB 13
 IRQ_STUB 14
 IRQ_STUB 15
 
-/* The CPU has already pushed the return frame and our stubs add
- * vector/error-code words. Preserve all general-purpose registers. */
+.global isr_default
+.type isr_default, @function
+isr_default:
+    pushq $0
+    pushq $48
+    jmp isr_common
+
+.global isr_spurious
+.type isr_spurious, @function
+isr_spurious:
+    iretq
+
 .macro SAVE_REGISTERS
     cld
     pushq %rax
