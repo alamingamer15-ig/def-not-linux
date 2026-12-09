@@ -2,6 +2,7 @@
 #include "arch/x86_64/interrupts.h"
 #include "arch/x86_64/gdt.h"
 #include "proc/process.h"
+#include "arch/x86_64/user_mode.h"
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/apic.h"
