@@ -1,5 +1,6 @@
 #include "boot/boot_info.h"
 #include "arch/x86_64/interrupts.h"
+#include "arch/x86_64/gdt.h"
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/apic.h"
@@ -239,7 +240,8 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
         kernel_test_halt("PMM: no usable physical pages");
     memory_self_test();
 
-    /* Install all exception/IRQ gates before touching interrupt controllers. */
+    /* Load the runtime GDT/TSS before installing IST-backed exception gates. */
+    gdt_init();
     interrupts_init();
     pic_init();
     const int apic_ready = lapic_init();
