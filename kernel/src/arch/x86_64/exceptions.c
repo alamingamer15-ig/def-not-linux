@@ -1,4 +1,5 @@
 #include "arch/x86_64/interrupts.h"
+#include "mm/vmm.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -33,7 +34,7 @@ static void serial_hex(uint64_t value) {
         serial_char(digits[(value >> shift) & 0xfu]);
 }
 
-_Noreturn void exception_dispatch(const dnl_interrupt_frame_t *frame) {
+void exception_dispatch(const dnl_interrupt_frame_t *frame) {
     static const char *const names[32] = {
         "Divide Error", "Debug", "NMI", "Breakpoint",
         "Overflow", "Bound Range", "Invalid Opcode", "Device Not Available",
@@ -45,6 +46,16 @@ _Noreturn void exception_dispatch(const dnl_interrupt_frame_t *frame) {
         "Reserved", "Reserved", "Reserved", "Hypervisor Injection",
         "VMM Communication", "Security", "Reserved"
     };
+
+    if (frame && frame->vector == 14u) {
+        uint64_t fault_address;
+        __asm__ volatile("mov %%cr2, %0" : "=r"(fault_address));
+        if (vmm_handle_page_fault(fault_address, frame->error_code,
+                                  (frame->cs & 3u) == 3u) == 0) {
+            serial_text("Page fault: demand-zero mapping recovered\n");
+            return;
+        }
+    }
 
     serial_text("\n*** KERNEL EXCEPTION ***\nVector: ");
     serial_hex(frame->vector);
