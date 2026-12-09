@@ -25,6 +25,7 @@ run_test() {
         "Framebuffer: available"
         "PMM: allocation/free passed"
         "VMM: kernel mapping and user address-space isolation passed"
+        "UACCESS: validated user-memory copies passed"
         "CPU scheduler: initialized"
         "Task scheduler: preemptive priority-aware round-robin initialized"
         "Scheduler: six kernel tasks completed"
