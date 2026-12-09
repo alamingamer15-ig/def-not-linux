@@ -17,7 +17,7 @@ typedef void (*dnl_irq_handler_t)(void);
 
 void interrupts_init(void);
 void irq_register_handler(uint8_t irq, dnl_irq_handler_t handler);
-void irq_dispatch(const dnl_interrupt_frame_t *frame);
+void *irq_dispatch(const dnl_interrupt_frame_t *frame);
 _Noreturn void exception_dispatch(const dnl_interrupt_frame_t *frame);
 
 #endif

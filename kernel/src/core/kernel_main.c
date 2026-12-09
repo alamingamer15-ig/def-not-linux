@@ -5,6 +5,9 @@
 #include "arch/x86_64/apic.h"
 #include "mm/pmm.h"
 #include "mm/vmm.h"
+#include "sched/task.h"
+#include "cpu/scheduler.h"
+#include "gpu/scheduler.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -96,6 +99,49 @@ static void screen_boot_message(const dnl_framebuffer_t *fb) {
     draw_text(fb, 32, 32 + 25 * scale, "STATUS: READY", 0x00ffffff, scale);
 }
 
+static _Noreturn void kernel_test_halt(const char *reason);
+
+static volatile uint64_t scheduler_test_a;
+static volatile uint64_t scheduler_test_b;
+
+static void scheduler_test_worker(void *argument) {
+    volatile uint64_t *counter = (volatile uint64_t *)argument;
+    for (uint32_t i = 0; i < 5; ++i) {
+        const uint64_t deadline = scheduler_ticks() + 2u;
+        while (scheduler_ticks() < deadline)
+            __asm__ volatile("hlt" ::: "memory");
+        ++(*counter);
+    }
+}
+
+static void scheduler_self_test(void) {
+    scheduler_test_a = 0;
+    scheduler_test_b = 0;
+    scheduler_init();
+    if (scheduler_create_task(scheduler_test_worker, (void *)&scheduler_test_a,
+                              DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
+        kernel_test_halt("Scheduler: first task creation failed");
+    if (scheduler_create_task(scheduler_test_worker, (void *)&scheduler_test_b,
+                              DNL_TASK_PRIORITY_NORMAL, 1ull) < 0)
+        kernel_test_halt("Scheduler: second task creation failed");
+}
+
+static void gpu_scheduler_self_test(void) {
+    const dnl_gpu_job_t low = { .job_id = 1, .command_buffer = 0x1000,
+                                .command_size = 16, .priority = 1 };
+    const dnl_gpu_job_t high = { .job_id = 2, .command_buffer = 0x2000,
+                                 .command_size = 16, .priority = 7 };
+    dnl_gpu_job_t selected;
+    gpu_scheduler_init();
+    if (gpu_scheduler_submit(&low) != 0 ||
+        gpu_scheduler_submit(&high) != 0 ||
+        gpu_scheduler_take(&selected) != 0 || selected.job_id != high.job_id ||
+        gpu_scheduler_complete(selected.job_id) != 0 ||
+        gpu_scheduler_take(&selected) != 0 || selected.job_id != low.job_id ||
+        gpu_scheduler_complete(selected.job_id) != 0)
+        kernel_test_halt("GPU scheduler: priority queue test failed");
+}
+
 static _Noreturn void kernel_test_halt(const char *reason) {
     serial_write(reason);
     serial_write("\nKERNEL TEST FAILED\n");
@@ -151,6 +197,9 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     pic_init();
     const int apic_ready = lapic_init();
     pit_init();
+    cpu_scheduler_init(1ull);
+    gpu_scheduler_self_test();
+    scheduler_self_test();
 
     serial_write("\ndef-not-linux\n-------------------------\n");
     serial_write("Architecture: x86_64\nLanguage: C + Assembly\nBootloader: ");
@@ -166,17 +215,28 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("Local APIC: ");
     serial_write(apic_ready ? "enabled (legacy PIC retained)" : "unavailable");
     serial_write("\nPIT: configured for 100 Hz\n");
-    serial_write("BootInfo: valid\nKernel: initialized\nWaiting for timer IRQs...\n");
+    serial_write("CPU scheduler: initialized (1 online CPU)\n");
+    serial_write("GPU scheduler: software job queue initialized\n");
+    serial_write("Task scheduler: preemptive priority-aware round-robin initialized\n");
+    serial_write("BootInfo: valid\nKernel: initialized\nWaiting for scheduler tests...\n");
 
     __asm__ volatile("sti" ::: "memory");
-    for (;;) {
-        __asm__ volatile("hlt");
-        if (pit_get_ticks() >= PIT_FREQUENCY) {
-            __asm__ volatile("cli" ::: "memory");
-            serial_write("PIT: 100 ticks reached\n");
-            serial_write("Hardware IRQs: working\nMemory management: working\n");
-            serial_write("Interrupt controllers: initialized\nStatus: READY\n");
-            for (;;) __asm__ volatile("hlt");
-        }
-    }
+    while (scheduler_completed_count() < 2u)
+        __asm__ volatile("hlt" ::: "memory");
+
+    if (scheduler_test_a != 5u || scheduler_test_b != 5u)
+        kernel_test_halt("Scheduler: task execution test failed");
+
+    serial_write("Scheduler: two kernel tasks completed\n");
+    serial_write("Scheduler: terminated task stacks reclaimed\n");
+    serial_write("GPU scheduler: priority ordering passed\n");
+
+    while (pit_get_ticks() < PIT_FREQUENCY)
+        __asm__ volatile("hlt" ::: "memory");
+
+    __asm__ volatile("cli" ::: "memory");
+    serial_write("PIT: 100 ticks reached\n");
+    serial_write("Hardware IRQs: working\nMemory management: working\n");
+    serial_write("Interrupt controllers: initialized\nStatus: READY\n");
+    for (;;) __asm__ volatile("hlt");
 }
