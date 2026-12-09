@@ -1,4 +1,5 @@
 #include "mm/uaccess.h"
+#include "mm/pmm.h"
 
 static int copy_user_bytes(const dnl_address_space_t *space, uint64_t user_address,
                            void *kernel_buffer, size_t length, int to_user) {
