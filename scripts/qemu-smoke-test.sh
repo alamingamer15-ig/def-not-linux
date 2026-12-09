@@ -22,7 +22,7 @@ run_test() {
         "Page fault: demand-zero mapping recovered"
         "ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed"
         "Ring 3: user-mode execution confirmed"
-        "Process: parent/child wait and reaping passed"
+        "Process: parent/child wait and reaping passed"\n        "Device management: registration, name/ID lookup, references and removal passed"\n        "Threads: two process-owned threads executed and joined"\n        "Process resources: per-process handles closed on exit"
         "Framebuffer: available"
         "PMM: allocation/free passed"
         "VMM: kernel mapping and user address-space isolation passed"
