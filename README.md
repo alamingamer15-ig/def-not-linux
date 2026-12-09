@@ -4,6 +4,10 @@ Definitely not Linux. See it yourself if you don't believe me.
 
 An independent operating-system kernel project.
 
+Copyright 2026 (C) alamingamer15-ig or Alamin and contributors
+
+Code inspiration: Linux Kernel (at kernel.org or Linus's kernel repository)
+
 ## Current direction
 - Architectures: x86_64 first, then 32-bit x86 (i686).
 - Kernel languages: C++23 and C, with assembly only where necessary.
@@ -34,3 +38,6 @@ boots the ISO in headless QEMU, and requires the kernel's Status: READY serial
 marker. Successful runs upload the ELF, ISO, and serial log as an artifact.
 
 See docs/boot-contract.md for the boot boundary and initialization contract.
+
+Also I like Linux :heart:
+I need some Linux seeing this
