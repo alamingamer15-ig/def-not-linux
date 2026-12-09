@@ -157,7 +157,7 @@ static void kernel_object_self_test(void) {
     dnl_object_put(&object.base);
     if (object_test_destroyed != 1u)
         kernel_test_halt("Objects: finalizer did not run exactly once");
-    serial_write("Kernel objects: references, typed handles, rights, duplication, stale-handle rejection and finalization passed\\n");
+    serial_write("Kernel objects: references, typed handles, rights, duplication, stale-handle rejection and finalization passed\n");
 }
 
 static _Noreturn void kernel_test_halt(const char *reason);
