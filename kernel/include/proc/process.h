@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "exec/elf64.h"
 #include "kernel/object.h"
+#include "mm/vmm.h"
 
 #ifdef __cplusplus
 extern "C" {
