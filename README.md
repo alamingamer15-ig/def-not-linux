@@ -8,27 +8,69 @@ Copyright 2026 (C) alamingamer15-ig or Alamin and contributors
 
 Code inspiration: Linux Kernel (at kernel.org or Linus's kernel repository)
 
-## Drivers
-Most of the drivers in the repo will most probably be from the Linux kernel
-Copyright (C) 1991 Linus Tourvalds, Linux kernel foundation and people who made the drivers
+## Drivers and compatibility
+
+The project is Linux-first at the userspace ABI level, but Linux kernel-driver
+compatibility is a separate, substantially larger goal. Driver code is not
+automatically interchangeable: any future reuse or port must preserve its
+original copyright and license notices and comply with the applicable license.
+This project does not claim that Linux drivers are currently supported.
 
 ## Current direction
+
 - Architectures: x86_64, i686 (32-bit x86), and AArch64 (arm64). No ARMv7 target.
 - Kernel languages: C and assembly only.
 - Kernel design: modular monolithic.
 - Compatibility goal: Linux userspace first, with Linux driver compatibility treated as a separate and substantially larger project.
+- Boot: GRUB 2 with Multiboot2 for x86_64 and i686; native AArch64 Image-header entry for AArch64.
 
-## Boot development
-The x86_64 and i686 kernels boot through **GRUB 2 using Multiboot2**. The AArch64
-bring-up image uses the arm64 Image header and QEMU's AArch64 `virt` machine.
-The x86_64 kernel parses the Multiboot2 command line, bootloader name, and memory
-map, initializes its current memory, interrupt and scheduler foundations, and
+## Kernel implementation status
+
+The x86_64 port is the primary implementation target and currently has working
+kernel foundations beyond the initial boot path:
+
+- **CPU and privilege levels:** GDT/TSS setup, interrupt/exception entry, and
+  Ring 3 entry. QEMU smoke tests confirm execution of code at CPL 3.
+- **Memory management:** physical and virtual memory foundations, per-process
+  address spaces, demand-zero page-fault handling, and NX protection for user
+  data/stack mappings when supported by the CPU.
+- **Task scheduling:** preemptive priority-based scheduling, context switching,
+  task blocking/wakeup, mutexes, and wait queues.
+- **Process management:** process creation, parent/child relationships,
+  termination, waiting, and reaping. The current test exercises a small raw
+  user image; this is not yet a general executable loader.
+- **User-memory boundary:** checked user-range validation and
+  `copy_from_user` / `copy_to_user` operations, with QEMU smoke-test coverage.
+- **Kernel heap:** an initial kernel heap allocator is present; it is not yet a
+  dynamically expanding, production-grade allocator.
+
+### Ring 3 is not the same as userspace
+
+Ring 3 describes the CPU's unprivileged execution level. The kernel can enter
+Ring 3 and run a test program, but that does **not** mean a complete userspace
+environment exists. The syscall interface, ELF loader, VFS, file descriptors,
+standard runtime/libraries, and user-space shell are not implemented yet.
+
+The current implementation is still early OS development, not a Linux-equivalent
+kernel. In particular, SMP support, robust TLB shootdowns, a scalable physical
+memory allocator, full device-driver infrastructure, and broad architecture
+feature parity remain future work.
+
+## Architecture bring-up
+
+The x86_64 and i686 kernels boot through **GRUB 2 using Multiboot2**. The
+x86_64 path supports BIOS and UEFI boot. The AArch64 bring-up image uses the
+arm64 Image header and QEMU's AArch64 `virt` machine.
+
+The x86_64 kernel parses the Multiboot2 command line, bootloader name, and
+memory map, initializes its memory, interrupt, and scheduler foundations, and
 prints a COM1 report. The i686 target currently provides a separate 32-bit
 VGA/serial boot bring-up. The AArch64 target currently provides an independent
-AArch64 Image boot path and PL011 serial bring-up; it is not yet feature-equivalent
-to x86_64.
+AArch64 Image boot path and PL011 serial bring-up; it is not yet
+feature-equivalent to x86_64.
 
 ## Build
+
 Install GCC, GNU binutils, make, GRUB tools, xorriso, mtools, QEMU x86 and ARM
 system emulators, and the AArch64 cross compiler/binutils.
 
@@ -40,10 +82,13 @@ The GRUB bootable ISO is written to build/def-not-linux.iso. The AArch64 raw
 Image is written to build/kernel-aarch64.img.
 
 ## Continuous integration
+
 GitHub Actions builds all three architecture targets, verifies ELF/Image headers,
-boots x86_64 BIOS+UEFI, i686 BIOS, and AArch64 virt in QEMU, and requires each
-target's Status: READY serial marker. Successful runs upload the kernel outputs
-and serial logs as an artifact.
+boots x86_64 BIOS+UEFI, i686 BIOS, and AArch64 virt in QEMU, and checks each
+target's expected serial boot marker. The x86_64 QEMU smoke tests also check
+the demand-zero page-fault path, Ring 3 execution, process wait/reaping, and
+validated user-memory copies. Successful runs upload kernel outputs and serial
+logs as an artifact.
 
 See docs/boot-contract.md for the boot boundary and initialization contract.
 
