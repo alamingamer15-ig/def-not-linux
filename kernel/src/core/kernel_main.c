@@ -28,6 +28,8 @@
 
 #define COM1 0x3f8
 
+static _Noreturn void kernel_test_halt(const char *reason);
+
 static inline void outb(uint16_t port, uint8_t value) {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
@@ -251,8 +253,6 @@ static void kernel_backend_self_test(void) {
 
     serial_write("Backend: events, IPC ports, timers, spinlocks and rwlocks passed\n");
 }
-
-static _Noreturn void kernel_test_halt(const char *reason);
 
 #define PROCESS_TEST_DATA_VA (DNL_USER_VIRTUAL_BASE + DNL_PAGE_SIZE)
 
