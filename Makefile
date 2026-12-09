@@ -1,4 +1,5 @@
 CC ?= gcc
+CXX ?= g++
 LD ?= ld
 AARCH64_CC ?= aarch64-linux-gnu-gcc
 AARCH64_LD ?= aarch64-linux-gnu-ld
@@ -12,9 +13,11 @@ AARCH64_KERNEL := $(BUILD_DIR)/kernel-aarch64.elf
 AARCH64_IMAGE := $(BUILD_DIR)/kernel-aarch64.img
 C_SOURCES := $(shell find kernel/src -type f -name '*.c' ! -path 'kernel/src/arch/i686/*' ! -path 'kernel/src/arch/aarch64/*' | sort)
 ASM_SOURCES := $(shell find kernel/src -type f -name '*.S' ! -path 'kernel/src/arch/i686/*' ! -path 'kernel/src/arch/aarch64/*' | sort)
-OBJECTS := $(patsubst %.c,$(BUILD_DIR)/obj/%.o,$(C_SOURCES)) $(patsubst %.S,$(BUILD_DIR)/obj/%.o,$(ASM_SOURCES))
-DEPS := $(patsubst %.c,$(BUILD_DIR)/obj/%.d,$(C_SOURCES))
+CXX_SOURCES := $(shell find kernel/src -type f -name '*.cpp' ! -path 'kernel/src/arch/i686/*' ! -path 'kernel/src/arch/aarch64/*' | sort)
+OBJECTS := $(patsubst %.c,$(BUILD_DIR)/obj/%.o,$(C_SOURCES)) $(patsubst %.cpp,$(BUILD_DIR)/obj/%.o,$(CXX_SOURCES)) $(patsubst %.S,$(BUILD_DIR)/obj/%.o,$(ASM_SOURCES))
+DEPS := $(patsubst %.c,$(BUILD_DIR)/obj/%.d,$(C_SOURCES)) $(patsubst %.cpp,$(BUILD_DIR)/obj/%.d,$(CXX_SOURCES))
 CPPFLAGS := -Ikernel/include
+CXXFLAGS := -std=c++23 -O2 -Wall -Wextra -Wpedantic -ffreestanding -fno-builtin -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -fno-sized-deallocation -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mcmodel=small -mno-red-zone -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables -fno-unwind-tables -m64 -mcmodel=small -mno-red-zone -mgeneral-regs-only -mno-mmx -mno-sse -mno-sse2
 I686_CFLAGS := -m32 -std=c11 -O2 -Wall -Wextra -Wpedantic -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables -fno-unwind-tables
 AARCH64_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-asynchronous-unwind-tables -fno-unwind-tables -mgeneral-regs-only -march=armv8-a
@@ -30,6 +33,9 @@ $(KERNEL): $(OBJECTS) kernel/linker/x86_64.ld
 $(BUILD_DIR)/obj/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+$(BUILD_DIR)/obj/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 $(BUILD_DIR)/obj/%.o: %.S
 	@mkdir -p $(dir $@)
 	$(CC) -m64 -ffreestanding -fno-pic -fno-pie -c $< -o $@
