@@ -6,6 +6,14 @@ multiboot2_header:
     .long 0
     .long multiboot2_header_end - multiboot2_header
     .long -(0xe85250d6 + (multiboot2_header_end - multiboot2_header))
+    /* Request a 32-bit RGB framebuffer, preferably 800x600. */
+    .short 5
+    .short 0
+    .long 20
+    .long 800
+    .long 600
+    .long 32
+    /* End tag */
     .short 0
     .short 0
     .long 8
@@ -23,13 +31,13 @@ _start:
     movl %eax, boot_magic
     movl %ebx, boot_info_ptr
 
-    /* Identity-map the first GiB with 2 MiB pages. */
-    movl $page_directory, %edi
+    /* Identity-map the first 4 GiB using 2 MiB pages. */
+    movl $page_directory_0, %edi
     xorl %eax, %eax
-    movl $512, %ecx
+    movl $(4 * 512), %ecx
     rep stosl
 
-    movl $page_directory, %edi
+    movl $page_directory_0, %edi
     xorl %ecx, %ecx
 1:
     movl %ecx, %eax
@@ -38,35 +46,36 @@ _start:
     movl %eax, (%edi,%ecx,8)
     movl $0, 4(%edi,%ecx,8)
     incl %ecx
-    cmpl $512, %ecx
+    cmpl $(4 * 512), %ecx
     jne 1b
 
-    movl $page_directory, %eax
+    movl $page_directory_0, %eax
     orl $0x3, %eax
     movl %eax, page_directory_pointer
     movl $0, page_directory_pointer+4
+    movl $(page_directory_1 | 0x3), page_directory_pointer+8
+    movl $0, page_directory_pointer+12
+    movl $(page_directory_2 | 0x3), page_directory_pointer+16
+    movl $0, page_directory_pointer+20
+    movl $(page_directory_3 | 0x3), page_directory_pointer+24
+    movl $0, page_directory_pointer+28
 
-    movl $page_directory_pointer, %eax
-    orl $0x3, %eax
+    movl $(page_directory_pointer | 0x3), %eax
     movl %eax, page_map_level4
     movl $0, page_map_level4+4
-
     movl $page_map_level4, %eax
     movl %eax, %cr3
 
     movl %cr4, %eax
     orl $(1 << 5), %eax
     movl %eax, %cr4
-
     movl $0xc0000080, %ecx
     rdmsr
     orl $(1 << 8), %eax
     wrmsr
-
     movl %cr0, %eax
     orl $(1 << 31), %eax
     movl %eax, %cr0
-
     lgdt gdt_pointer
     ljmp $0x08, $long_mode_entry
 
@@ -79,7 +88,6 @@ long_mode_entry:
     xorw %ax, %ax
     movw %ax, %fs
     movw %ax, %gs
-
     leaq boot_stack_top(%rip), %rsp
     andq $-16, %rsp
     movl boot_magic(%rip), %edi
@@ -109,7 +117,10 @@ boot_info_ptr: .long 0
 .balign 4096
 page_map_level4: .skip 4096
 page_directory_pointer: .skip 4096
-page_directory: .skip 4096
+page_directory_0: .skip 4096
+page_directory_1: .skip 4096
+page_directory_2: .skip 4096
+page_directory_3: .skip 4096
 
 .section .bss
 .balign 16
