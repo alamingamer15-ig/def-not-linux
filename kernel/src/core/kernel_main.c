@@ -369,6 +369,7 @@ static void memory_self_test(void) {
 
     serial_write("PMM: allocation/free passed\n");
     serial_write("VMM: kernel mapping and user address-space isolation passed\n");
+    serial_write("UACCESS: validated user-memory copies passed\n");
 }
 
 _Noreturn void kernel_main(const dnl_boot_info_t *info) {
