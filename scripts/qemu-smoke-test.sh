@@ -20,6 +20,7 @@ run_test() {
     local required=(
         "Status: READY"
         "Page fault: demand-zero mapping recovered"
+        "ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed"
         "Ring 3: user-mode execution confirmed"
         "Process: parent/child wait and reaping passed"
         "Framebuffer: available"
