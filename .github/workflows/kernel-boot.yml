@@ -46,7 +46,14 @@ jobs:
             --output /tmp/limine-binary.tar.gz
           echo "1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6  /tmp/limine-binary.tar.gz" | sha256sum --check
           tar -xzf /tmp/limine-binary.tar.gz -C build/limine
-          find build/limine -maxdepth 2 -type f -printf '%P\n' | sort
+          for f in limine limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; do
+            source_file="$(find build/limine -type f -name "$f" -print -quit)"
+            test -n "$source_file"
+            if [ "$source_file" != "build/limine/$f" ]; then
+              cp "$source_file" "build/limine/$f"
+            fi
+          done
+          chmod +x build/limine/limine
 
       - name: Build kernel ELF and hybrid bootable ISO
         run: |
@@ -61,7 +68,7 @@ jobs:
           test "$(readelf -h build/kernel.elf | awk '/Entry point address:/ {print $4}')" != ""
 
       - name: Boot ISO and verify serial marker
-        run: scripts/qemu-smoke-test.sh build/def-not-linux.iso
+        run: bash scripts/qemu-smoke-test.sh build/def-not-linux.iso
 
       - name: Upload kernel and bootable ISO
         if: success()
