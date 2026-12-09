@@ -58,13 +58,14 @@ static void switch_from_current(void) {
     dnl_task_t *next = choose_next();
     next->state = DNL_TASK_RUNNING;
     current_task = next;
-    const uint64_t kernel_stack_top = next->stack_physical
-        ? next->stack_physical + DNL_TASK_STACK_SIZE
-        : (uint64_t)(uintptr_t)boot_stack_top;
-    gdt_set_kernel_stack(kernel_stack_top);
-    if (next != previous)
+    if (next != previous) {
+        const uint64_t kernel_stack_top = next->stack_physical
+            ? next->stack_physical + DNL_TASK_STACK_SIZE
+            : (uint64_t)(uintptr_t)boot_stack_top;
+        gdt_set_kernel_stack(kernel_stack_top);
         dnl_x86_64_context_switch(&previous->saved_stack_pointer,
                                   next->saved_stack_pointer);
+    }
 }
 
 void scheduler_init(void) {
