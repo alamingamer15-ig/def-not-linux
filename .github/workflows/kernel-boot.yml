@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   build-and-boot:
-    name: Build x86_64 kernel and boot in QEMU
+    name: Build C/Assembly x86_64 kernel and boot in QEMU
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -20,13 +20,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            g++ binutils make grub-pc-bin grub-efi-amd64-bin grub-common \
+            gcc binutils make grub-pc-bin grub-efi-amd64-bin grub-common \
             xorriso mtools qemu-system-x86 ovmf
       - name: Clean previous build output
         run: make clean
       - name: Build kernel ELF and GRUB BIOS+UEFI ISO
         run: |
           make kernel
+          if find kernel -type f \( -name '*.cpp' -o -name '*.hpp' \) | grep -q .; then
+            echo "C++ source/header files are not allowed in this kernel." >&2
+            exit 1
+          fi
           grub-file --is-x86-multiboot2 build/kernel.elf
           make iso
           xorriso -indev build/def-not-linux.iso -report_el_torito plain
