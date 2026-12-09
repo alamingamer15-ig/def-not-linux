@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KERNEL_PATH="\${1:?usage: make-iso.sh <kernel.elf> <output.iso>}"
-OUTPUT_ISO="\${2:?usage: make-iso.sh <kernel.elf> <output.iso>}"
-LIMINE_DIR="\${LIMINE_DIR:-build/limine}"
+KERNEL_PATH="${1:?usage: make-iso.sh <kernel.elf> <output.iso>}"
+OUTPUT_ISO="${2:?usage: make-iso.sh <kernel.elf> <output.iso>}"
+LIMINE_DIR="${LIMINE_DIR:-build/limine}"
 ISO_ROOT="build/iso-root"
 
 for required in limine limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; do
