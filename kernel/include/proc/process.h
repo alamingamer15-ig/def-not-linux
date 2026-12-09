@@ -4,6 +4,14 @@
 #include <stdint.h>
 #include "exec/elf64.h"
 
+#ifdef __cplusplus
+extern "C" {
+#ifdef __cplusplus
+}
+#endif
+
+#endif
+
 #define DNL_PROCESS_KERNEL_PID 1ull
 #define DNL_PROCESS_WAIT_RUNNING 1
 
