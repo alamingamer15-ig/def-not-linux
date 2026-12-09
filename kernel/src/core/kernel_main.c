@@ -295,6 +295,14 @@ static void process_test_controller(void *argument) {
     }
     if (counter <= 1000u)
         kernel_test_halt("Process: user task did not execute");
+    int thread_exit_a = -99;
+    int thread_exit_b = -99;
+    if (dnl_thread_join(process_thread_a, &thread_exit_a) != 0 ||
+        dnl_thread_join(process_thread_b, &thread_exit_b) != 0 ||
+        thread_exit_a != 0 || thread_exit_b != 0 ||
+        process_thread_counter_a != 8u || process_thread_counter_b != 8u)
+        kernel_test_halt("Threads: process-owned execution/join failed");
+    serial_write("Threads: two process-owned threads executed and joined\n");
     serial_write("Ring 3: user-mode execution confirmed\n");
     if (process_terminate(pid, 42) != 0)
         kernel_test_halt("Process: termination failed");
