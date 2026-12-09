@@ -201,7 +201,7 @@ static void device_self_test(void) {
     dnl_object_put(&device.object);
     if (device_test_destroyed != 1u || device.state != DNL_DEVICE_DEAD)
         kernel_test_halt("Device: reference cleanup/finalizer failed");
-    serial_write("Device management: registration, name/ID lookup, references and removal passed\\n");
+    serial_write("Device management: registration, name/ID lookup, references and removal passed\n");
 }
 
 
@@ -303,7 +303,7 @@ static void process_test_controller(void *argument) {
     dnl_object_put(&process_event_object);
     if (process_event_destroyed != 1u)
         kernel_test_halt("Process: owned object was not released");
-    serial_write("Process resources: per-process handles closed on exit\\n");
+    serial_write("Process resources: per-process handles closed on exit\n");
     process_test_terminated = 1;
 }
 
