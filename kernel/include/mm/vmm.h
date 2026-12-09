@@ -9,6 +9,7 @@
 #define DNL_VM_NOCACHE  (1ull << 4)
 #define DNL_VM_EXECUTABLE (1ull << 5)
 #define DNL_VM_DEMAND_ZERO (1ull << 6)
+#define DNL_VM_OWNED (1ull << 7)
 #define DNL_VM_MAX_REGIONS 16u
 
 #define DNL_USER_VIRTUAL_BASE 0x0000000100000000ull
