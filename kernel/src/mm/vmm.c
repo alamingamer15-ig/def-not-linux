@@ -7,11 +7,14 @@
 #define PAGE_USER 0x004ull
 #define PAGE_LARGE 0x080ull
 #define PAGE_NOCACHE 0x010ull
+#define PAGE_NX (1ull << 63)
 #define USER_SHARED_PDPT_ENTRIES 4u
 
 extern uint64_t page_map_level4[];
 
 static uint64_t *root_table;
+static dnl_address_space_t *active_space;
+static int nx_enabled;
 
 typedef struct {
     uint64_t *pml4e;
@@ -134,6 +137,8 @@ static int map_page_root(uint64_t *root, uint64_t root_physical,
         entry_flags |= PAGE_USER;
     if (flags & DNL_VM_NOCACHE)
         entry_flags |= PAGE_NOCACHE;
+    if (nx_enabled && !(flags & DNL_VM_EXECUTABLE))
+        entry_flags |= PAGE_NX;
 
     *walk.pte = (physical_address & PAGE_MASK) | entry_flags;
     invalidate_if_active(root_physical, virtual_address);
@@ -173,6 +178,11 @@ static uint64_t translate_root(uint64_t *root, uint64_t address) {
 
 void vmm_init(void) {
     root_table = page_map_level4;
+    active_space = 0;
+    uint32_t low, high;
+    __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xc0000080u));
+    (void)high;
+    nx_enabled = (low & (1u << 11)) != 0;
 }
 
 int vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
@@ -203,7 +213,12 @@ uint64_t vmm_translate(uint64_t virtual_address) {
 }
 
 int vmm_address_space_create(dnl_address_space_t *space) {
-    if (!space || !root_table || !(root_table[0] & PAGE_PRESENT))
+    if (!space)
+        return -1;
+    space->root_physical = 0;
+    space->region_count = 0;
+    space->reserved = 0;
+    if (!root_table || !(root_table[0] & PAGE_PRESENT))
         return -1;
 
     const uint64_t root_physical = pmm_alloc_page();
@@ -233,6 +248,72 @@ int vmm_address_space_create(dnl_address_space_t *space) {
         new_root[i] = root_table[i];
 
     space->root_physical = root_physical;
+    return 0;
+}
+
+
+int vmm_address_space_add_region(dnl_address_space_t *space,
+                                 uint64_t start, uint64_t length,
+                                 uint64_t flags) {
+    if (!space || !space->root_physical || !length ||
+        (start & (DNL_PAGE_SIZE - 1u)) ||
+        (length & (DNL_PAGE_SIZE - 1u)) ||
+        start < DNL_USER_VIRTUAL_BASE ||
+        start >= DNL_USER_VIRTUAL_LIMIT ||
+        length > UINT64_MAX - start ||
+        start + length > DNL_USER_VIRTUAL_LIMIT ||
+        !(flags & DNL_VM_USER) || !(flags & DNL_VM_DEMAND_ZERO) ||
+        space->region_count >= DNL_VM_MAX_REGIONS)
+        return -1;
+
+    const uint64_t end = start + length;
+    for (uint32_t i = 0; i < space->region_count; ++i) {
+        const dnl_vm_region_t *region = &space->regions[i];
+        if (start < region->end && end > region->start)
+            return -1;
+    }
+
+    dnl_vm_region_t *region = &space->regions[space->region_count++];
+    region->start = start;
+    region->end = end;
+    region->flags = flags;
+    return 0;
+}
+
+int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) {
+    if (!active_space || !active_space->root_physical || !from_user ||
+        !(error_code & 0x04u) || (error_code & 0x01u) ||
+        (error_code & 0x08u) || address < DNL_USER_VIRTUAL_BASE ||
+        address >= DNL_USER_VIRTUAL_LIMIT)
+        return -1;
+
+    const dnl_vm_region_t *region = 0;
+    for (uint32_t i = 0; i < active_space->region_count; ++i) {
+        const dnl_vm_region_t *candidate = &active_space->regions[i];
+        if (address >= candidate->start && address < candidate->end) {
+            region = candidate;
+            break;
+        }
+    }
+    if (!region || !(region->flags & DNL_VM_DEMAND_ZERO) ||
+        ((error_code & 0x02u) && !(region->flags & DNL_VM_WRITABLE)) ||
+        ((error_code & 0x10u) && !(region->flags & DNL_VM_EXECUTABLE)))
+        return -1;
+
+    const uint64_t page_address = address & ~(DNL_PAGE_SIZE - 1u);
+    const uint64_t physical = pmm_alloc_page();
+    if (!physical)
+        return -1;
+    zero_page(physical);
+
+    uint64_t flags = DNL_VM_PRESENT | DNL_VM_USER;
+    flags |= region->flags & (DNL_VM_WRITABLE | DNL_VM_EXECUTABLE | DNL_VM_NOCACHE);
+    uint64_t *root = (uint64_t *)(uintptr_t)active_space->root_physical;
+    if (map_page_root(root, active_space->root_physical, page_address,
+                      physical, flags, 1) != 0) {
+        (void)pmm_free_page(physical);
+        return -1;
+    }
     return 0;
 }
 
@@ -315,7 +396,8 @@ int vmm_user_range_valid(const dnl_address_space_t *space,
         page_walk_t walk;
         if (walk_page(root, current, 0, &walk) != 0)
             return -1;
-        if (!(*walk.pml4e & PAGE_USER) || !(*walk.pdpte & PAGE_USER) ||
+        if (!(*walk.pte & PAGE_PRESENT) ||
+            !(*walk.pml4e & PAGE_USER) || !(*walk.pdpte & PAGE_USER) ||
             !(*walk.pde & PAGE_USER) || !(*walk.pte & PAGE_USER))
             return -1;
         if (write && (!(*walk.pml4e & PAGE_WRITABLE) ||
@@ -335,10 +417,12 @@ int vmm_address_space_activate(const dnl_address_space_t *space) {
         (space->root_physical & (DNL_PAGE_SIZE - 1u)))
         return -1;
     __asm__ volatile("mov %0, %%cr3" : : "r"(space->root_physical) : "memory");
+    active_space = (dnl_address_space_t *)space;
     return 0;
 }
 
 void vmm_activate_kernel(void) {
+    active_space = 0;
     if (root_table) {
         const uint64_t physical = (uint64_t)(uintptr_t)root_table;
         __asm__ volatile("mov %0, %%cr3" : : "r"(physical) : "memory");
@@ -379,4 +463,7 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
     }
     (void)pmm_free_page(space->root_physical);
     space->root_physical = 0;
+    space->region_count = 0;
+    if (active_space == space)
+        active_space = 0;
 }
