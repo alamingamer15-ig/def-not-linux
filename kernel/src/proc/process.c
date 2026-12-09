@@ -5,6 +5,8 @@
 #include "mm/uaccess.h"
 #include "mm/vmm.h"
 #include "sched/task.h"
+#include "kernel/object.h"
+#include "proc/thread.h"
 
 #define PROCESS_MAX 16u
 
@@ -23,6 +25,7 @@ typedef struct {
     int exit_status;
     process_state_t state;
     dnl_address_space_t address_space;
+    dnl_handle_table_t handles;
     uint8_t kernel_interrupt_stack[16384] __attribute__((aligned(16)));
 } process_t;
 
@@ -74,8 +77,10 @@ static _Noreturn void process_task_entry(void *argument) {
 
 int process_init(void) {
     const uint64_t flags = irq_save();
-    for (uint32_t i = 0; i < PROCESS_MAX; ++i)
+    for (uint32_t i = 0; i < PROCESS_MAX; ++i) {
         clear_process(&processes[i]);
+        dnl_handle_table_init(&processes[i].handles);
+    }
     processes[0].pid = DNL_PROCESS_KERNEL_PID;
     processes[0].parent_pid = 0;
     processes[0].state = PROCESS_RUNNING;
@@ -109,6 +114,7 @@ int process_create_user(uint64_t parent_pid, const uint8_t *image,
         return -1;
     }
     clear_process(process);
+    dnl_handle_table_init(&process->handles);
     process->pid = next_pid++;
     process->parent_pid = parent_pid;
     process->state = PROCESS_RUNNING;
@@ -383,6 +389,8 @@ int process_terminate(uint64_t pid, int exit_status) {
         return -1;
     }
 
+    dnl_thread_terminate_process(pid);
+    dnl_handle_table_close_all(&process->handles);
     vmm_address_space_destroy(&process->address_space);
     process->task_id = 0;
     process->state = PROCESS_EXITED;
@@ -437,4 +445,25 @@ int process_read_u32(uint64_t pid, uint64_t user_address, uint32_t *value) {
                                       user_address, sizeof(uint32_t));
     irq_restore(flags);
     return result;
+}
+
+
+dnl_address_space_t *process_get_address_space(uint64_t pid) {
+    const uint64_t flags = irq_save();
+    process_t *process = find_process(pid);
+    dnl_address_space_t *space =
+        process && process->state == PROCESS_RUNNING
+            ? &process->address_space : 0;
+    irq_restore(flags);
+    return space;
+}
+
+dnl_handle_table_t *process_get_handle_table(uint64_t pid) {
+    const uint64_t flags = irq_save();
+    process_t *process = find_process(pid);
+    dnl_handle_table_t *table =
+        process && process->state == PROCESS_RUNNING
+            ? &process->handles : 0;
+    irq_restore(flags);
+    return table;
 }
