@@ -42,17 +42,26 @@ jobs:
         run: make clean
 
       - name: Download pinned Limine binary release
+        shell: bash
         run: |
+          set -euxo pipefail
           mkdir -p build/limine
           curl --fail --location --retry 3 \
             https://github.com/limine-bootloader/limine/releases/download/v12.11.3/limine-binary.tar.gz \
             --output /tmp/limine-binary.tar.gz
           echo "1bd3116e73f58024abd4b288e6045aa5b2b74a3be5326820c7b06a0a9a6d30e6  /tmp/limine-binary.tar.gz" | sha256sum --check
+          tar -tzf /tmp/limine-binary.tar.gz | tee /tmp/limine-archive-files.txt
           tar -xzf /tmp/limine-binary.tar.gz -C build/limine
+          echo "Extracted Limine files:"
+          find build/limine -type f -printf '%P\n' | sort
           for f in limine limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; do
-            source_file="$(find build/limine -type f -name "$f" -print -quit)"
-            test -n "$source_file"
-            if [ "$source_file" != "build/limine/$f" ]; then
+            source_file="$(find build/limine -type f -iname "$f" -print -quit)"
+            if [[ -z "$source_file" ]]; then
+              echo "Required Limine asset '$f' not found in release archive." >&2
+              cat /tmp/limine-archive-files.txt >&2
+              exit 1
+            fi
+            if [[ "$source_file" != "build/limine/$f" ]]; then
               cp "$source_file" "build/limine/$f"
             fi
           done
