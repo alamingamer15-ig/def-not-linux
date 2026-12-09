@@ -72,6 +72,7 @@ int validate_and_plan(const uint8_t *image, uint64_t image_size,
         h->program_header_entry_size != sizeof(Elf64ProgramHeader) ||
         !h->program_header_count ||
         h->program_header_count > 64 ||
+        (h->program_header_offset & 7u) ||
         !range_inside(h->program_header_offset,
                       static_cast<uint64_t>(h->program_header_count) *
                           sizeof(Elf64ProgramHeader),
@@ -80,6 +81,7 @@ int validate_and_plan(const uint8_t *image, uint64_t image_size,
 
     header = *h;
     segment_count = 0;
+    uint64_t total_pages = 0;
     bool entry_is_executable = false;
 
     for (uint16_t i = 0; i < h->program_header_count; ++i) {
@@ -113,6 +115,10 @@ int validate_and_plan(const uint8_t *image, uint64_t image_size,
         const uint64_t page_end = (end + kPageSize - 1) & ~(kPageSize - 1);
         if (page_end < end)
             return -1;
+        const uint64_t page_count = (page_end - page_start) / kPageSize;
+        if (page_count > 4096u - total_pages)
+            return -1; // Bound a single image to 16 MiB of mapped segments.
+        total_pages += page_count;
 
         for (uint32_t j = 0; j < segment_count; ++j) {
             const auto &old = segments[j];
