@@ -218,8 +218,41 @@ static void memory_self_test(void) {
     if (pmm_free_page(mapped_page) != 0)
         kernel_test_halt("VMM: backing page release failed");
 
+    dnl_address_space_t user_space = { .root_physical = 0 };
+    const uint64_t user_page = pmm_alloc_page();
+    const uint64_t user_virtual = DNL_USER_VIRTUAL_BASE;
+    if (!user_page || vmm_address_space_create(&user_space) != 0)
+        kernel_test_halt("VMM: user address-space creation failed");
+    if (vmm_address_space_map_page(&user_space, user_virtual, user_page,
+            DNL_VM_PRESENT | DNL_VM_WRITABLE | DNL_VM_USER) != 0)
+        kernel_test_halt("VMM: user page mapping failed");
+    if (vmm_address_space_translate(&user_space, user_virtual) != user_page ||
+        vmm_translate(user_virtual) != 0)
+        kernel_test_halt("VMM: address-space isolation failed");
+    if (vmm_user_range_valid(&user_space, user_virtual, 8u, 0) != 0 ||
+        vmm_user_range_valid(&user_space, user_virtual, 8u, 1) != 0 ||
+        vmm_user_range_valid(&user_space, user_virtual, DNL_PAGE_SIZE + 1u, 0) == 0)
+        kernel_test_halt("VMM: user range validation failed");
+
+    if (vmm_address_space_activate(&user_space) != 0)
+        kernel_test_halt("VMM: address-space activation failed");
+    *(volatile uint64_t *)(uintptr_t)user_virtual = 0x444e4c5553455255ull;
+    vmm_activate_kernel();
+    if (*(volatile uint64_t *)(uintptr_t)user_page != 0x444e4c5553455255ull)
+        kernel_test_halt("VMM: active address-space write failed");
+
+    if (vmm_address_space_unmap_page(&user_space, user_virtual) != 0 ||
+        vmm_address_space_translate(&user_space, user_virtual) != 0)
+        kernel_test_halt("VMM: user page unmap failed");
+    if (vmm_address_space_map_page(&user_space, user_virtual, user_page,
+            DNL_VM_PRESENT | DNL_VM_WRITABLE | DNL_VM_USER) != 0)
+        kernel_test_halt("VMM: user page remap failed");
+    vmm_address_space_destroy(&user_space);
+    if (user_space.root_physical != 0 || pmm_free_page(user_page) != 0)
+        kernel_test_halt("VMM: address-space teardown failed");
+
     serial_write("PMM: allocation/free passed\n");
-    serial_write("VMM: map/translate/unmap passed\n");
+    serial_write("VMM: kernel mapping and user address-space isolation passed\n");
 }
 
 _Noreturn void kernel_main(const dnl_boot_info_t *info) {
