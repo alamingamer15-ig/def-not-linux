@@ -92,5 +92,13 @@ logs as an artifact.
 
 See docs/boot-contract.md for the boot boundary and initialization contract.
 
+
+## Copyright:
+LK = Linux Kernel
+Linux kernel drivers: Copyright (C) 1991-2026 LK driver vendors, Linus Tourvalds and companies as used in drivers
+This kernel: Copyright (C) 2026 Alamin (alamingamer15-ig).
+
+
 Also I like Linux :heart:
+
 I need some Linux seeing this
