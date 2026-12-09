@@ -12,6 +12,7 @@ typedef struct heap_block {
     uint64_t magic;
     struct heap_block *free_previous;
     struct heap_block *free_next;
+    uint64_t reserved;
 } heap_block_t;
 
 static uint8_t heap_storage[DNL_HEAP_CAPACITY] __attribute__((aligned(4096)));
@@ -84,6 +85,7 @@ void heap_init(void) {
     first->magic = HEAP_MAGIC;
     first->free_previous = 0;
     first->free_next = 0;
+    first->reserved = 0;
     bin_insert(first);
     free_bytes = DNL_HEAP_CAPACITY;
     used_bytes = 0;
@@ -130,6 +132,7 @@ void *kmalloc(size_t requested) {
         remainder->magic = HEAP_MAGIC;
         remainder->free_previous = 0;
         remainder->free_next = 0;
+        remainder->reserved = 0;
         update_next_previous_size(remainder);
         bin_insert(remainder);
     }
