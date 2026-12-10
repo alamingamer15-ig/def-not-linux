@@ -793,6 +793,115 @@ static void smp_tlb_self_test(void) {
     serial_write("SMP TLB shootdown: all APs invalidated stale translations\n");
 }
 
+#define SMP_ALLOCATOR_BATCH 8u
+static volatile uint32_t smp_allocator_arrived;
+static volatile uint32_t smp_allocator_done;
+static volatile uint32_t smp_allocator_errors;
+static uint64_t smp_allocator_pages[DNL_MAX_CPUS][SMP_ALLOCATOR_BATCH];
+static uint8_t *smp_heap_blocks[DNL_MAX_CPUS][SMP_ALLOCATOR_BATCH];
+
+static void smp_allocator_worker(void *argument) {
+    (void)argument;
+    const uint32_t cpu = scheduler_current_cpu_id();
+    if (cpu >= DNL_MAX_CPUS) {
+        __atomic_add_fetch(&smp_allocator_errors, 1u, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&smp_allocator_arrived, 1u, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&smp_allocator_done, 1u, __ATOMIC_RELEASE);
+        return;
+    }
+
+    for (uint32_t i = 0; i < SMP_ALLOCATOR_BATCH; ++i) {
+        const uint64_t page = pmm_alloc_page();
+        smp_allocator_pages[cpu][i] = page;
+        if (!page) {
+            __atomic_add_fetch(&smp_allocator_errors, 1u, __ATOMIC_RELAXED);
+            continue;
+        }
+        *(volatile uint64_t *)(uintptr_t)page =
+            0x534d500000000000ull | ((uint64_t)cpu << 8) | i;
+    }
+    for (uint32_t i = 0; i < SMP_ALLOCATOR_BATCH; ++i) {
+        void *block = kmalloc(64u);
+        smp_heap_blocks[cpu][i] = (uint8_t *)block;
+        if (!block) {
+            __atomic_add_fetch(&smp_allocator_errors, 1u, __ATOMIC_RELAXED);
+            continue;
+        }
+        for (uint32_t b = 0; b < 64u; ++b)
+            smp_heap_blocks[cpu][i][b] = (uint8_t)(cpu ^ i ^ b);
+    }
+
+    __atomic_add_fetch(&smp_allocator_arrived, 1u, __ATOMIC_RELEASE);
+    const uint32_t total = cpu_local_online_count();
+    while (__atomic_load_n(&smp_allocator_arrived, __ATOMIC_ACQUIRE) < total)
+        __asm__ volatile("pause");
+
+    const uint64_t online = cpu_local_online_mask();
+    for (uint32_t other = 0; other < DNL_MAX_CPUS; ++other) {
+        if (!(online & (1ull << other)))
+            continue;
+        for (uint32_t i = 0; i < SMP_ALLOCATOR_BATCH; ++i) {
+            const uint64_t page = smp_allocator_pages[cpu][i];
+            const uint8_t *block = smp_heap_blocks[cpu][i];
+            if (page && other != cpu)
+                for (uint32_t j = 0; j < SMP_ALLOCATOR_BATCH; ++j)
+                    if (page == smp_allocator_pages[other][j] &&
+                        smp_allocator_pages[other][j])
+                        __atomic_add_fetch(&smp_allocator_errors, 1u,
+                                           __ATOMIC_RELAXED);
+            if (block && other != cpu)
+                for (uint32_t j = 0; j < SMP_ALLOCATOR_BATCH; ++j)
+                    if (block == smp_heap_blocks[other][j] &&
+                        smp_heap_blocks[other][j])
+                        __atomic_add_fetch(&smp_allocator_errors, 1u,
+                                           __ATOMIC_RELAXED);
+            if (block)
+                for (uint32_t b = 0; b < 64u; ++b)
+                    if (block[b] != (uint8_t)(cpu ^ i ^ b))
+                        __atomic_add_fetch(&smp_allocator_errors, 1u,
+                                           __ATOMIC_RELAXED);
+        }
+    }
+
+    for (uint32_t i = 0; i < SMP_ALLOCATOR_BATCH; ++i) {
+        if (smp_allocator_pages[cpu][i] &&
+            pmm_free_page(smp_allocator_pages[cpu][i]) != 0)
+            __atomic_add_fetch(&smp_allocator_errors, 1u, __ATOMIC_RELAXED);
+        if (smp_heap_blocks[cpu][i] && kfree(smp_heap_blocks[cpu][i]) != 0)
+            __atomic_add_fetch(&smp_allocator_errors, 1u, __ATOMIC_RELAXED);
+    }
+    __atomic_add_fetch(&smp_allocator_done, 1u, __ATOMIC_RELEASE);
+}
+
+static void smp_memory_self_test(void) {
+    const uint64_t online = cpu_local_online_mask();
+    const uint32_t count = cpu_local_online_count();
+    smp_allocator_arrived = 0;
+    smp_allocator_done = 0;
+    smp_allocator_errors = 0;
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        for (uint32_t i = 0; i < SMP_ALLOCATOR_BATCH; ++i) {
+            smp_allocator_pages[cpu][i] = 0;
+            smp_heap_blocks[cpu][i] = 0;
+        }
+
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        if ((online & (1ull << cpu)) &&
+            scheduler_create_task(smp_allocator_worker, 0,
+                DNL_TASK_PRIORITY_NORMAL, 1ull << cpu) < 0)
+            kernel_test_halt("SMP memory: allocator worker creation failed");
+
+    const uint64_t start = pit_get_ticks();
+    while (__atomic_load_n(&smp_allocator_done, __ATOMIC_ACQUIRE) < count &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (__atomic_load_n(&smp_allocator_done, __ATOMIC_ACQUIRE) != count ||
+        __atomic_load_n(&smp_allocator_errors, __ATOMIC_ACQUIRE) != 0)
+        kernel_test_halt("SMP memory: concurrent PMM/heap allocation failed");
+    smp_wait_for_reap();
+    serial_write("SMP memory: concurrent physical-page and heap allocation/free passed\n");
+}
+
 static dnl_mutex_t smp_mutex_test_lock;
 static volatile uint64_t smp_mutex_test_counter;
 static volatile uint64_t smp_mutex_test_done;
@@ -1120,6 +1229,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     smp_migration_self_test();
     smp_tlb_self_test();
     smp_resource_self_test();
+    smp_memory_self_test();
     __asm__ volatile("cli" ::: "memory");
     serial_write("PIT: 100 ticks reached\n");
     serial_write("Hardware IRQs: working\nMemory management: working\n");
