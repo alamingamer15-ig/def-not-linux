@@ -117,6 +117,10 @@ int lapic_send_init(uint32_t destination) {
     lapic_write(APIC_ICR_HIGH, destination << 24);
     lapic_write(APIC_ICR_LOW, APIC_ICR_INIT |
                 APIC_ICR_LEVEL_ASSERT | APIC_ICR_TRIGGER_LEVEL);
+    if (lapic_wait_delivery() != 0)
+        return -1;
+    /* Complete the INIT assert/deassert sequence before sending SIPI. */
+    lapic_write(APIC_ICR_LOW, APIC_ICR_INIT | APIC_ICR_TRIGGER_LEVEL);
     return lapic_wait_delivery();
 }
 
