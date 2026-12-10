@@ -400,6 +400,11 @@ static void process_test_controller(void *argument) {
                          &reported_pid) != 0 || reported_pid != (uint32_t)pid)
         kernel_test_halt("Linux syscall getpid: ABI test failed");
     serial_write("Linux x86_64 syscall: getpid (39) passed from Ring 3\n");
+    uint32_t write_result = 0;
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 2u * sizeof(uint32_t),
+                         &write_result) != 0 || write_result != 16u)
+        kernel_test_halt("Linux syscall write: ABI test failed");
+    serial_write("Linux x86_64 syscall: write (1) passed from Ring 3\n");
     int thread_exit_a = -99;
     int thread_exit_b = -99;
     if (dnl_thread_join(process_thread_a, &thread_exit_a) != 0 ||

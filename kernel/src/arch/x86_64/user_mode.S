@@ -30,10 +30,24 @@ dnl_user_test_start:
     syscall
     movabsq $0x0000000100001000, %rdi
     movl %eax, 4(%rdi)
+
+    /* Linux write(1, message, 16). */
+    movl $1, %edi
+    leaq .Luser_write_message(%rip), %rsi
+    movl $.Luser_write_message_end-.Luser_write_message, %edx
+    movl $1, %eax
+    syscall
+    movabsq $0x0000000100001008, %rdi
+    movl %eax, (%rdi)
+
+    movabsq $0x0000000100001000, %rdi
 1:
     incl (%rdi)
     pause
     jmp 1b
+.Luser_write_message:
+    .ascii "RING3: WRITE OK\\n"
+.Luser_write_message_end:
 dnl_user_test_end:
 
 .section .note.GNU-stack,"",@progbits
