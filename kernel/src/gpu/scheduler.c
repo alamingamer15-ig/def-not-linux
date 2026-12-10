@@ -11,13 +11,17 @@ typedef struct {
 static gpu_slot_t slots[DNL_GPU_QUEUE_CAPACITY];
 static uint64_t next_sequence;
 
+static volatile uint32_t gpu_scheduler_lock;
 static uint64_t irq_save(void) {
     uint64_t flags;
     __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    while (__atomic_exchange_n(&gpu_scheduler_lock, 1u, __ATOMIC_ACQUIRE))
+        __asm__ volatile("pause");
     return flags;
 }
 
 static void irq_restore(uint64_t flags) {
+    __atomic_store_n(&gpu_scheduler_lock, 0u, __ATOMIC_RELEASE);
     if (flags & (1ull << 9))
         __asm__ volatile("sti" ::: "memory");
 }
