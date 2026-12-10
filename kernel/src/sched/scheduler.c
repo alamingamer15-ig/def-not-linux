@@ -13,7 +13,9 @@ static dnl_task_t *switching_tasks[DNL_MAX_CPUS];
 static volatile uint32_t scheduler_lock;
 static volatile uint32_t scheduler_ready;
 static uint64_t next_task_id, tick_count, created_count, completed_count, reaped_count;
-static uint32_t scan_cursor[DNL_MAX_CPUS];
+#define DNL_TASK_INDEX_NONE UINT32_MAX
+typedef struct { uint32_t head, tail, count; } dnl_run_queue_t;
+static dnl_run_queue_t run_queues[DNL_MAX_CPUS];
 
 extern void dnl_x86_64_context_switch(uint64_t *old_stack, uint64_t new_stack);
 extern uint8_t boot_stack_top[];
@@ -50,7 +52,54 @@ static uint32_t current_cpu(void) {
     return id < DNL_MAX_CPUS ? id : 0u;
 }
 static dnl_task_t *current_task(void) {
-    return current_tasks[current_cpu()];
+    return __atomic_load_n(&current_tasks[current_cpu()], __ATOMIC_ACQUIRE);
+}
+
+static uint32_t task_index(const dnl_task_t *task) {
+    const uintptr_t address = (uintptr_t)task;
+    const uintptr_t begin = (uintptr_t)&tasks[0];
+    const uintptr_t end = (uintptr_t)&tasks[DNL_TASK_MAX];
+    if (address < begin || address >= end ||
+        ((address - begin) % sizeof(tasks[0])) != 0)
+        return DNL_TASK_INDEX_NONE;
+    return (uint32_t)((address - begin) / sizeof(tasks[0]));
+}
+
+static void run_queue_remove(dnl_task_t *task) {
+    const uint32_t index = task_index(task);
+    if (index == DNL_TASK_INDEX_NONE || !task->queued ||
+        task->cpu_id >= DNL_MAX_CPUS)
+        return;
+    dnl_run_queue_t *queue = &run_queues[task->cpu_id];
+    if (task->run_prev != DNL_TASK_INDEX_NONE)
+        tasks[task->run_prev].run_next = task->run_next;
+    else
+        queue->head = task->run_next;
+    if (task->run_next != DNL_TASK_INDEX_NONE)
+        tasks[task->run_next].run_prev = task->run_prev;
+    else
+        queue->tail = task->run_prev;
+    if (queue->count)
+        --queue->count;
+    task->run_prev = task->run_next = DNL_TASK_INDEX_NONE;
+    task->queued = 0;
+}
+
+static void run_queue_enqueue(dnl_task_t *task) {
+    const uint32_t index = task_index(task);
+    if (index == DNL_TASK_INDEX_NONE || task->queued ||
+        task->state != DNL_TASK_READY || task->cpu_id >= DNL_MAX_CPUS)
+        return;
+    dnl_run_queue_t *queue = &run_queues[task->cpu_id];
+    task->run_prev = queue->tail;
+    task->run_next = DNL_TASK_INDEX_NONE;
+    if (queue->tail != DNL_TASK_INDEX_NONE)
+        tasks[queue->tail].run_next = index;
+    else
+        queue->head = index;
+    queue->tail = index;
+    ++queue->count;
+    task->queued = 1;
 }
 static void request_reschedule(uint32_t cpu) {
     if (cpu >= DNL_MAX_CPUS || cpu == current_cpu())
@@ -67,7 +116,7 @@ static void request_reschedule_all(void) {
 }
 static int is_current_task(const dnl_task_t *task) {
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
-        if (current_tasks[cpu] == task ||
+        if (__atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE) == task ||
             __atomic_load_n(&switching_tasks[cpu], __ATOMIC_ACQUIRE) == task)
             return 1;
     return 0;
@@ -91,25 +140,31 @@ static void reclaim_terminated_tasks(void) {
         task->affinity = 0;
         task->cpu_id = 0;
         task->state = DNL_TASK_UNUSED;
+        task->run_prev = task->run_next = DNL_TASK_INDEX_NONE;
+        task->queued = 0;
         __atomic_add_fetch(&reaped_count, 1u, __ATOMIC_RELEASE);
     }
 }
 static dnl_task_t *choose_next(uint32_t cpu) {
-    dnl_task_t *selected = 0;
+    if (cpu >= DNL_MAX_CPUS)
+        return 0;
+    dnl_run_queue_t *queue = &run_queues[cpu];
+    uint32_t selected = DNL_TASK_INDEX_NONE;
     uint8_t best_priority = 0;
-    for (uint32_t n = 0; n < DNL_TASK_MAX; ++n) {
-        const uint32_t i = (scan_cursor[cpu] + n) % DNL_TASK_MAX;
-        dnl_task_t *candidate = &tasks[i];
-        if (candidate->state != DNL_TASK_READY || candidate->cpu_id != cpu)
-            continue;
-        if (!selected || candidate->priority > best_priority) {
-            selected = candidate;
+    for (uint32_t index = queue->head; index != DNL_TASK_INDEX_NONE;
+         index = tasks[index].run_next) {
+        dnl_task_t *candidate = &tasks[index];
+        if (selected == DNL_TASK_INDEX_NONE ||
+            candidate->priority > best_priority) {
+            selected = index;
             best_priority = candidate->priority;
         }
     }
-    if (selected)
-        scan_cursor[cpu] = (uint32_t)(selected - tasks + 1u) % DNL_TASK_MAX;
-    return selected ? selected : &bootstrap_tasks[cpu];
+    if (selected == DNL_TASK_INDEX_NONE)
+        return &bootstrap_tasks[cpu];
+    dnl_task_t *task = &tasks[selected];
+    run_queue_remove(task);
+    return task;
 }
 
 /* Reassign READY tasks toward the least-loaded CPU allowed by affinity. */
@@ -117,53 +172,48 @@ static void rebalance_ready_tasks(void) {
     uint32_t load[DNL_MAX_CPUS] = {0};
     const uint64_t online = cpu_local_online_mask();
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
-        dnl_task_t *current = current_tasks[cpu];
+        dnl_task_t *current =
+            __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
         if ((online & (1ull << cpu)) && current &&
             current != &bootstrap_tasks[cpu] &&
             current->state == DNL_TASK_RUNNING)
             ++load[cpu];
-    }
-    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
-        dnl_task_t *task = &tasks[i];
-        if (task->state == DNL_TASK_READY &&
-            task->cpu_id < DNL_MAX_CPUS)
-            ++load[task->cpu_id];
+        load[cpu] += run_queues[cpu].count;
     }
 
     for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
         dnl_task_t *task = &tasks[i];
-        if (task->state != DNL_TASK_READY)
+        if (task->state != DNL_TASK_READY || !task->queued)
             continue;
         const uint64_t eligible = task->affinity & online;
         if (!eligible)
             continue;
-        uint32_t best = task->cpu_id;
-        if (best >= DNL_MAX_CPUS || !(eligible & (1ull << best)))
-            best = DNL_MAX_CPUS;
-        for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
+        uint32_t best = DNL_MAX_CPUS;
+        for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
             if ((eligible & (1ull << cpu)) &&
                 (best == DNL_MAX_CPUS || load[cpu] < load[best]))
                 best = cpu;
-        }
-        if (task->cpu_id < DNL_MAX_CPUS && best < DNL_MAX_CPUS &&
-            best != task->cpu_id &&
-            load[task->cpu_id] > load[best] + 1u) {
-            --load[task->cpu_id];
-            ++load[best];
+        const uint32_t old_cpu = task->cpu_id;
+        if (best < DNL_MAX_CPUS && best != old_cpu &&
+            load[old_cpu] > load[best] + 1u) {
+            run_queue_remove(task);
+            --load[old_cpu];
             task->cpu_id = (uint8_t)best;
+            run_queue_enqueue(task);
+            ++load[best];
         }
     }
 }
 
 /* The scheduler lock is held and local interrupts are disabled. */
 static void switch_from_current(uint32_t cpu, uint64_t flags) {
-    dnl_task_t *previous = current_tasks[cpu];
+    dnl_task_t *previous = __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
     dnl_task_t *next = choose_next(cpu);
     next->state = DNL_TASK_RUNNING;
-    current_tasks[cpu] = next;
+    __atomic_store_n(&current_tasks[cpu], next, __ATOMIC_RELEASE);
     dnl_cpu_local_t *local = cpu_local_get(cpu);
     if (local)
-        local->current_task = next;
+        __atomic_store_n(&local->current_task, next, __ATOMIC_RELEASE);
     if (next != previous)
         __atomic_store_n(&switching_tasks[cpu], previous, __ATOMIC_RELEASE);
     unlock_scheduler();
@@ -191,6 +241,8 @@ void scheduler_init(void) {
     __atomic_store_n(&scheduler_ready, 0u, __ATOMIC_RELAXED);
     for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
         tasks[i].state = DNL_TASK_UNUSED;
+        tasks[i].run_prev = tasks[i].run_next = DNL_TASK_INDEX_NONE;
+        tasks[i].queued = 0;
         tasks[i].stack_physical = 0;
         tasks[i].privilege_stack_top = 0;
         tasks[i].saved_stack_pointer = 0;
@@ -200,10 +252,12 @@ void scheduler_init(void) {
         tasks[i].cpu_id = 0;
     }
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
+        run_queues[cpu].head = run_queues[cpu].tail = DNL_TASK_INDEX_NONE;
+        run_queues[cpu].count = 0;
         dnl_cpu_local_t *local = cpu_local_get(cpu);
         __atomic_store_n(&switching_tasks[cpu], 0, __ATOMIC_RELEASE);
         if (!(cpu_local_online_mask() & (1ull << cpu))) {
-            current_tasks[cpu] = 0;
+            __atomic_store_n(&current_tasks[cpu], 0, __ATOMIC_RELEASE);
             continue;
         }
         dnl_task_t *idle = &bootstrap_tasks[cpu];
@@ -221,10 +275,9 @@ void scheduler_init(void) {
         idle->wake_deadline = 0;
         idle->entry = 0;
         idle->argument = 0;
-        current_tasks[cpu] = idle;
-        scan_cursor[cpu] = 0;
+        __atomic_store_n(&current_tasks[cpu], idle, __ATOMIC_RELEASE);
         if (local)
-            local->current_task = idle;
+            __atomic_store_n(&local->current_task, idle, __ATOMIC_RELEASE);
     }
     next_task_id = 1;
     tick_count = created_count = completed_count = reaped_count = 0;
@@ -272,6 +325,8 @@ int scheduler_create_task(dnl_task_entry_t entry, void *argument,
     task->entry = entry;
     task->argument = argument;
     task->wake_deadline = 0;
+    task->run_prev = task->run_next = DNL_TASK_INDEX_NONE;
+    task->queued = 0;
 
     const uintptr_t top = (uintptr_t)stack + DNL_TASK_STACK_SIZE - sizeof(uint64_t);
     uint64_t *initial = (uint64_t *)top - 7;
@@ -279,6 +334,7 @@ int scheduler_create_task(dnl_task_entry_t entry, void *argument,
         initial[i] = 0;
     initial[6] = (uint64_t)(uintptr_t)scheduler_task_trampoline;
     task->saved_stack_pointer = (uint64_t)(uintptr_t)initial;
+    run_queue_enqueue(task);
     __atomic_add_fetch(&created_count, 1u, __ATOMIC_RELEASE);
     const int id = (int)task->id;
     unlock_scheduler();
@@ -296,13 +352,17 @@ void scheduler_tick(void) {
         dnl_task_t *task = &tasks[i];
         if (task->state == DNL_TASK_BLOCKED && task->wake_deadline &&
             tick_count >= task->wake_deadline)
-            task->wake_deadline = 0, task->state = DNL_TASK_READY;
+            task->wake_deadline = 0, task->state = DNL_TASK_READY,
+            run_queue_enqueue(task);
     }
     reclaim_terminated_tasks();
     rebalance_ready_tasks();
-    dnl_task_t *current = current_tasks[cpu];
-    if (current && current->state == DNL_TASK_RUNNING)
+    dnl_task_t *current = __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
+    if (current && current != &bootstrap_tasks[cpu] &&
+        current->state == DNL_TASK_RUNNING) {
         current->state = DNL_TASK_READY;
+        run_queue_enqueue(current);
+    }
     request_reschedule_all();
     switch_from_current(cpu, flags);
 }
@@ -311,7 +371,7 @@ int scheduler_block_current_deferred(void) {
     const uint64_t flags = irq_save();
     const uint32_t cpu = current_cpu();
     lock_scheduler();
-    dnl_task_t *current = current_tasks[cpu];
+    dnl_task_t *current = __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
     if (!current || current == &bootstrap_tasks[cpu] ||
         current->state != DNL_TASK_RUNNING) {
         unlock_scheduler();
@@ -352,6 +412,7 @@ int scheduler_wake(uint64_t task_id) {
         if (task->id == task_id && task->state == DNL_TASK_BLOCKED &&
             task->wake_deadline == 0) {
             task->state = DNL_TASK_READY;
+            run_queue_enqueue(task);
             const uint32_t cpu = task->cpu_id;
             unlock_scheduler();
             irq_restore(flags);
@@ -430,17 +491,13 @@ int scheduler_set_affinity(uint64_t task_id, uint64_t affinity) {
 
     uint32_t load[DNL_MAX_CPUS] = {0};
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
-        dnl_task_t *current = current_tasks[cpu];
+        dnl_task_t *current = __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
         if (current && current != &bootstrap_tasks[cpu] &&
             current->state == DNL_TASK_RUNNING)
             ++load[cpu];
     }
-    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
-        dnl_task_t *task = &tasks[i];
-        if (task != target_task && task->state == DNL_TASK_READY &&
-            task->cpu_id < DNL_MAX_CPUS)
-            ++load[task->cpu_id];
-    }
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        load[cpu] += run_queues[cpu].count;
     uint32_t target = DNL_MAX_CPUS;
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
         if ((eligible & (1ull << cpu)) &&
@@ -453,8 +510,12 @@ int scheduler_set_affinity(uint64_t task_id, uint64_t affinity) {
     }
 
     const uint32_t old_cpu = target_task->cpu_id;
+    if (target_task->state == DNL_TASK_READY)
+        run_queue_remove(target_task);
     target_task->affinity = eligible;
     target_task->cpu_id = (uint8_t)target;
+    if (target_task->state == DNL_TASK_READY)
+        run_queue_enqueue(target_task);
     unlock_scheduler();
     irq_restore(flags);
     request_reschedule(old_cpu);
@@ -513,6 +574,8 @@ int scheduler_terminate_task(uint64_t task_id) {
             irq_restore(flags);
             return -1;
         }
+        if (task->state == DNL_TASK_READY)
+            run_queue_remove(task);
         task->state = DNL_TASK_TERMINATED;
         task->wake_deadline = 0;
         __atomic_add_fetch(&completed_count, 1u, __ATOMIC_RELEASE);
