@@ -537,7 +537,7 @@ int vmm_address_space_activate(const dnl_address_space_t *space) {
 void vmm_activate_kernel(void) {
     const uint32_t cpu = cpu_local_current_id();
     if (cpu < DNL_MAX_CPUS)
-        active_spaces[cpu] = 0;
+        __atomic_store_n(&active_spaces[cpu], 0, __ATOMIC_RELEASE);
     if (root_table) {
         const uint64_t physical = (uint64_t)(uintptr_t)root_table;
         __asm__ volatile("mov %0, %%cr3" : : "r"(physical) : "memory");
