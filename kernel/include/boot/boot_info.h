@@ -6,7 +6,9 @@
 #define BOOT_INFO_VERSION 1u
 
 typedef enum {
-    DNL_ARCH_X86_64 = 1
+    DNL_ARCH_X86_64 = 1,
+    DNL_ARCH_I686 = 2,
+    DNL_ARCH_AARCH64 = 3
 } dnl_architecture_t;
 
 typedef struct {
