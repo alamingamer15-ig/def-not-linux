@@ -32,7 +32,7 @@
 #define R_X86_64_32 10u
 #define R_X86_64_32S 11u
 #define R_X86_64_PC64 24u
-#define KMOD_ARENA_BASE 0xffffffffc0000000ull
+#define KMOD_ARENA_BASE 0x60000000ull
 #define KMOD_PAGE_SIZE 4096u
 #define KMOD_MAX_DEPENDENCIES 16u
 #define KMOD_MAX_NAME 63u
@@ -607,6 +607,8 @@ int dnl_kmod_init(void) {
     zero_bytes(arena_used, sizeof(arena_used));
     zero_bytes(arena_physical, sizeof(arena_physical));
     exported_count = 0;
+    pmm_reserve_range(KMOD_ARENA_BASE,
+                      (uint64_t)DNL_KMOD_ARENA_PAGES * KMOD_PAGE_SIZE);
     manager_ready = 1;
     /* Small, explicit DNX kernel ABI. Linux-only symbols are not fabricated. */
 #define EXPORT_KERNEL_SYMBOL(fn) \
