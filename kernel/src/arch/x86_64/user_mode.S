@@ -40,6 +40,47 @@ dnl_user_test_start:
     movabsq $0x0000000100001008, %rdi
     movl %eax, (%rdi)
 
+    /* Linux getppid(110). */
+    movl $110, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 12(%rdi)
+
+    /* Linux gettid(186). */
+    movl $186, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 16(%rdi)
+
+    /* Linux uname(63). */
+    movabsq $0x0000000100001100, %rdi
+    movl $63, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 20(%rdi)
+
+    /* Linux getcpu(309). */
+    movabsq $0x0000000100001180, %rdi
+    leaq 4(%rdi), %rsi
+    xorl %edx, %edx
+    movl $309, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 24(%rdi)
+    movabsq $0x0000000100001180, %rsi
+    movl (%rsi), %eax
+    movl %eax, 28(%rdi)
+    movl 4(%rsi), %eax
+    movl %eax, 32(%rdi)
+
+    /* Linux clock_gettime(CLOCK_MONOTONIC, ...). */
+    movl $1, %edi
+    movabsq $0x0000000100001200, %rsi
+    movl $228, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 36(%rdi)
+
     movabsq $0x0000000100001000, %rdi
 1:
     incl (%rdi)
