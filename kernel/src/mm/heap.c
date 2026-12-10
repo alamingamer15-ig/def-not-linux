@@ -21,13 +21,17 @@ static uint64_t free_bytes;
 static uint64_t used_bytes;
 static int heap_ready;
 
+static volatile uint32_t heap_lock_word;
 static uint64_t irq_save(void) {
     uint64_t flags;
     __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    while (__atomic_exchange_n(&heap_lock_word, 1u, __ATOMIC_ACQUIRE))
+        __asm__ volatile("pause");
     return flags;
 }
 
 static void irq_restore(uint64_t flags) {
+    __atomic_store_n(&heap_lock_word, 0u, __ATOMIC_RELEASE);
     if (flags & (1ull << 9))
         __asm__ volatile("sti" ::: "memory");
 }
@@ -244,9 +248,15 @@ void *krealloc(void *pointer, size_t size) {
 }
 
 uint64_t heap_free_bytes(void) {
-    return free_bytes;
+    const uint64_t flags = irq_save();
+    const uint64_t value = free_bytes;
+    irq_restore(flags);
+    return value;
 }
 
 uint64_t heap_used_bytes(void) {
-    return used_bytes;
+    const uint64_t flags = irq_save();
+    const uint64_t value = used_bytes;
+    irq_restore(flags);
+    return value;
 }
