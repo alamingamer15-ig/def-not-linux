@@ -276,7 +276,9 @@ static int module_add_dependency(module_t *module, const char *name,
         module->dependency_count >= KMOD_MAX_DEPENDENCIES)
         return -1;
     char dependency[KMOD_MAX_NAME + 1u];
-    text_copy(dependency, sizeof(dependency), name, length);
+    for (size_t i = 0; i < length; ++i)
+        dependency[i] = name[i];
+    dependency[length] = 0;
     for (uint32_t i = 0; i < module->dependency_count; ++i)
         if (text_equal(module->dependencies[i], dependency))
             return 0;
@@ -620,6 +622,8 @@ int dnl_kmod_load(const void *image, size_t image_size,
         return -1;
     }
     zero_bytes(module, sizeof(*module));
+    text_copy(module->name, sizeof(module->name), info.name,
+              sizeof(info.name) - 1u);
     module->state = DNL_KMOD_STATE_LOADING;
     unlock_manager(lock);
 
