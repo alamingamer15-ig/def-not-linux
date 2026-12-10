@@ -46,7 +46,7 @@ dnl_user_test_start:
     pause
     jmp 1b
 .Luser_write_message:
-    .ascii "RING3: WRITE OK\\n"
+    .ascii "RING3: WRITE OK\n"
 .Luser_write_message_end:
 dnl_user_test_end:
 
