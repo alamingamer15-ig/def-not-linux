@@ -466,6 +466,26 @@ void scheduler_yield(void) {
     switch_from_current(cpu, flags);
 }
 
+
+_Noreturn void scheduler_exit_current(void) {
+    const uint64_t flags = irq_save();
+    const uint32_t cpu = current_cpu();
+    lock_scheduler();
+    dnl_task_t *current =
+        __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
+    if (!current || current == &bootstrap_tasks[cpu] ||
+        current->state != DNL_TASK_RUNNING) {
+        unlock_scheduler();
+        irq_restore(flags);
+        for (;;) __asm__ volatile("cli; hlt");
+    }
+    current->state = DNL_TASK_TERMINATED;
+    current->wake_deadline = 0;
+    __atomic_add_fetch(&completed_count, 1u, __ATOMIC_RELEASE);
+    switch_from_current(cpu, flags);
+    for (;;) __asm__ volatile("cli; hlt");
+}
+
 uint64_t scheduler_current_id(void) {
     dnl_task_t *task = current_task();
     return task ? task->id : 0;
