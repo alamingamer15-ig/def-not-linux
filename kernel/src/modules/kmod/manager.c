@@ -19,6 +19,7 @@
 #define ELF64_R_TYPE(i) ((uint32_t)(i))
 #define ELF64_ST_BIND(i) ((uint8_t)(i) >> 4)
 #define ELF64_ST_TYPE(i) ((uint8_t)(i) & 0x0fu)
+#define ELF64_STB_LOCAL 0u
 #define ELF64_STB_GLOBAL 1u
 #define ELF64_STB_WEAK 2u
 #define ELF64_STT_SECTION 3u
