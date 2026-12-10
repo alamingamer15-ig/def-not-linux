@@ -245,7 +245,7 @@ static uint64_t translate_root(uint64_t *root, uint64_t address) {
 void vmm_init(void) {
     root_table = page_map_level4;
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
-        active_spaces[cpu] = 0;
+        __atomic_store_n(&active_spaces[cpu], 0, __ATOMIC_RELEASE);
     uint32_t low, high;
     __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xc0000080u));
     (void)high;
@@ -578,7 +578,8 @@ int vmm_address_space_activate(const dnl_address_space_t *space) {
     __asm__ volatile("mov %0, %%cr3" : : "r"(space->root_physical) : "memory");
     const uint32_t cpu = cpu_local_current_id();
     if (cpu < DNL_MAX_CPUS)
-        active_spaces[cpu] = (dnl_address_space_t *)space;
+        __atomic_store_n(&active_spaces[cpu], (dnl_address_space_t *)space,
+                         __ATOMIC_RELEASE);
     return 0;
 }
 
@@ -595,15 +596,28 @@ void vmm_activate_kernel(void) {
 void vmm_address_space_destroy(dnl_address_space_t *space) {
     if (!space || !space->root_physical)
         return;
-
+    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
+    const uint32_t self = cpu_local_current_id();
     if (read_cr3() == space->root_physical)
         vmm_activate_kernel();
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
+        if (__atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) == space) {
+            if (cpu != self) {
+                dnl_spin_unlock_irqrestore(&vmm_lock, flags);
+                return;
+            }
+            vmm_activate_kernel();
+        }
+    }
+    if (tlb_shootdown(space->root_physical, 0, 1) != 0) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, flags);
+        return;
+    }
 
     uint64_t *root = (uint64_t *)(uintptr_t)space->root_physical;
     if (root[0] & PAGE_PRESENT) {
         const uint64_t pdpt_physical = root[0] & PAGE_MASK;
         uint64_t *pdpt = (uint64_t *)(uintptr_t)pdpt_physical;
-
         for (unsigned i = USER_SHARED_PDPT_ENTRIES; i < 512; ++i) {
             if (!(pdpt[i] & PAGE_PRESENT) || (pdpt[i] & PAGE_LARGE))
                 continue;
@@ -613,28 +627,23 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
                     continue;
                 const uint64_t pt_physical = pd[j] & PAGE_MASK;
                 uint64_t *pt = (uint64_t *)(uintptr_t)pt_physical;
-                for (unsigned k = 0; k < 512; ++k) {
+                for (unsigned k = 0; k < 512; ++k)
                     if ((pt[k] & (PAGE_PRESENT | PAGE_OWNED)) ==
                         (PAGE_PRESENT | PAGE_OWNED))
                         (void)pmm_free_page(pt[k] & PAGE_MASK);
-                }
                 (void)pmm_free_page(pt_physical);
             }
             (void)pmm_free_page(pdpt[i] & PAGE_MASK);
         }
         (void)pmm_free_page(pdpt_physical);
     }
-
-    for (unsigned i = 256; i < 512; ++i) {
-        if (root[i] & PAGE_PRESENT) {
-            /* High-half kernel branches are shared and never freed here. */
-            root[i] = 0;
-        }
-    }
+    for (unsigned i = 256; i < 512; ++i)
+        root[i] = 0;
     (void)pmm_free_page(space->root_physical);
     space->root_physical = 0;
     space->region_count = 0;
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
-        if (active_spaces[cpu] == space)
-            active_spaces[cpu] = 0;
+        if (__atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) == space)
+            __atomic_store_n(&active_spaces[cpu], 0, __ATOMIC_RELEASE);
+    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
 }
