@@ -9,6 +9,7 @@
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/apic.h"
+#include "arch/x86_64/smp.h"
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "mm/vmm.h"
@@ -712,6 +713,8 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     pic_init();
     const int apic_ready = lapic_init();
     pit_init();
+    if (smp_init() != 0)
+        kernel_test_halt("SMP: AP startup failed");
     cpu_scheduler_init(cpu_local_online_mask());
     gpu_scheduler_self_test();
     scheduler_self_test();
