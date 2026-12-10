@@ -40,7 +40,6 @@
 #define DNL_LINUX_X86_64_NR_SOCKET           41
 #define DNL_LINUX_X86_64_NR_CLONE            56
 #define DNL_LINUX_X86_64_NR_FORK             57
-#define DNL_LINUX_X86_64_NR_VFORK            58
 #define DNL_LINUX_X86_64_NR_EXECVE           59
 #define DNL_LINUX_X86_64_NR_EXIT             60
 #define DNL_LINUX_X86_64_NR_WAIT4            61
@@ -62,6 +61,7 @@
 #define DNL_LINUX_X86_64_NR_GETEGID         108
 #define DNL_LINUX_X86_64_NR_GETPPID         110
 #define DNL_LINUX_X86_64_NR_GETTID          186
+#define DNL_LINUX_X86_64_NR_GETCPU          309
 #define DNL_LINUX_X86_64_NR_TIME            201
 #define DNL_LINUX_X86_64_NR_FUTEX           202
 #define DNL_LINUX_X86_64_NR_GETDENTS64      217
