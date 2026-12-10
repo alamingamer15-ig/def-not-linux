@@ -59,7 +59,7 @@ $(BUILD_DIR)/aarch64/cpu.o: kernel/src/arch/aarch64/cpu.c
 	$(AARCH64_CC) $(AARCH64_CFLAGS) $(CPPFLAGS) -c $< -o $@
 $(BUILD_DIR)/aarch64/kernel.o: kernel/src/arch/aarch64/kernel.c
 	@mkdir -p $(dir $@)
-	$(AARCH64_CC) $(AARCH64_CFLAGS) -c $< -o $@
+	$(AARCH64_CC) $(AARCH64_CFLAGS) $(CPPFLAGS) -c $< -o $@
 $(AARCH64_KERNEL): $(BUILD_DIR)/aarch64/boot.o $(BUILD_DIR)/aarch64/cpu.o $(BUILD_DIR)/aarch64/kernel.o kernel/linker/aarch64.ld
 	$(AARCH64_LD) -nostdlib -static -z max-page-size=0x1000 -T kernel/linker/aarch64.ld --build-id=none -o $@ $(BUILD_DIR)/aarch64/boot.o $(BUILD_DIR)/aarch64/cpu.o $(BUILD_DIR)/aarch64/kernel.o
 	@file $@
