@@ -1,0 +1,96 @@
+# DNX kernel module subsystem
+
+## Current implementation
+
+The x86-64 kernel now has an initial in-kernel relocatable-module manager in
+`kernel/src/modules/kmod/manager.c`. Its public interface is
+`kernel/include/modules/kmod.h`.
+
+The manager is initialized after the physical allocator, heap, and virtual
+memory manager. It provides:
+
+- A bounded registry of 32 loaded modules and 512 explicitly exported kernel
+  symbols.
+- ELF64 ET_REL/x86-64 validation through the existing module inspector.
+- Allocation and mapping of SHF_ALLOC sections from a 16 MiB module virtual
+  address arena.
+- Zero-filled SHT_NOBITS sections.
+- x86-64 RELA relocation support for NONE, 64, PC32, PLT32, GLOB_DAT,
+  JUMP_SLOT, 32, 32S, and PC64.
+- Section permission finalization: executable sections become read-only and
+  executable, writable sections remain non-executable, and read-only data
+  remains read-only. Writable+executable sections are rejected.
+- Kernel symbol lookup, including GPL-only exports and basic GPL-compatible
+  license checks.
+- Module metadata, dependency checks against already-loaded modules, init and
+  exit callbacks, reference counting, and unloading.
+- Cleanup of allocated module pages when loading fails or a module unloads.
+
+The loader accepts a resident image pointer in kernel memory. It does not yet
+provide the Linux `init_module()`/`finit_module()` syscall ABI, a userspace
+`insmod`/ `modprobe`, filesystem-backed module loading, or automatic
+dependency loading. A userspace dependency resolver such as `modprobe` must
+load dependencies first.
+
+## Deliberate compatibility boundary
+
+This is a DNX module loader, not a claim that arbitrary Linux drivers work.
+Only explicitly registered DNX kernel symbols can be resolved. A Linux module
+that imports missing Linux kernel APIs is rejected during relocation rather
+than being accepted with unresolved references.
+
+Not implemented yet:
+
+- Linux module symbol exports/imports between loaded modules.
+- Full Linux `__versions` CRC validation and kernel `vermagic` equivalence.
+- Module signatures, compressed modules, and extended ELF section features.
+- Linux driver core, PCI enumeration/binding, IRQ registration, DMA APIs,
+  workqueues, timers, and the broad Linux kernel API surface.
+- Automatic module references tied to registered devices and in-flight calls.
+- Safe forced-unload semantics or recovery from a fault inside module code.
+- i686 and AArch64 module loading.
+
+The current version-string check only recognizes a non-empty vermagic string
+beginning with `7.`; it is not proof of Linux 7.2 ABI compatibility. Modules
+execute with kernel privilege. Only load trusted module images.
+
+## Kernel API
+
+The initial API is declared in `modules/kmod.h`:
+
+- `dnl_kmod_init()`
+- `dnl_kmod_export_symbol()`
+- `dnl_kmod_load()`
+- `dnl_kmod_unload()`
+- `dnl_kmod_get()` / `dnl_kmod_put()`
+- `dnl_kmod_find()` / `dnl_kmod_count()`
+
+The loader currently pre-exports a small DNX device, block-device,
+partition-scanning, and heap API. Additional symbols must be deliberately
+exported; the loader does not expose every kernel symbol automatically.
+
+## Storage-driver direction
+
+The intended path is:
+
+```text
+storage module (VirtIO/AHCI/NVMe)
+          |
+          v
+DNX device registry + block API
+          |
+          v
+partition scanner (MBR/GPT)
+          |
+          v
+filesystem driver (ext4/FAT)
+          |
+          v
+VFS mounts and file operations
+```
+
+The block API and MBR/GPT scanner already exist as separate foundations. The
+next storage milestone is to connect registered block devices to the block
+layer, then implement a VirtIO block module and mount a filesystem from its
+partition. A module being loadable does not by itself mean its hardware driver
+is supported.
