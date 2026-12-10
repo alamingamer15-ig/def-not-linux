@@ -623,6 +623,54 @@ static void smp_scheduler_self_test(void) {
 #define SMP_TLB_TEST_VA 0x0000004000000000ull
 #define SMP_TEST_TIMEOUT_TICKS 1000u
 
+static volatile uint64_t smp_migration_hits[DNL_MAX_CPUS];
+static volatile uint64_t smp_migration_done;
+
+static void smp_migration_worker(void *argument) {
+    (void)argument;
+    const uint32_t cpu = scheduler_current_cpu_id();
+    if (cpu < DNL_MAX_CPUS)
+        __atomic_add_fetch(&smp_migration_hits[cpu], 1u, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&smp_migration_done, 1u, __ATOMIC_RELEASE);
+}
+
+static void smp_migration_self_test(void) {
+    const uint64_t mask = cpu_local_online_mask();
+    const uint32_t count = cpu_local_online_count();
+    if (count < 2u)
+        return;
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        smp_migration_hits[cpu] = 0;
+    smp_migration_done = 0;
+
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    for (uint32_t i = 0; i < count; ++i) {
+        const int id = scheduler_create_task(smp_migration_worker, 0,
+            DNL_TASK_PRIORITY_NORMAL, 1ull);
+        if (id < 0 || scheduler_set_affinity((uint64_t)id, mask) != 0) {
+            if (flags & (1ull << 9))
+                __asm__ volatile("sti" ::: "memory");
+            kernel_test_halt("SMP migration: task affinity update failed");
+        }
+    }
+    if (flags & (1ull << 9))
+        __asm__ volatile("sti" ::: "memory");
+
+    const uint64_t start = pit_get_ticks();
+    while (__atomic_load_n(&smp_migration_done, __ATOMIC_ACQUIRE) < count &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (__atomic_load_n(&smp_migration_done, __ATOMIC_ACQUIRE) != count)
+        kernel_test_halt("SMP migration: migrated tasks did not finish");
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        if ((mask & (1ull << cpu)) &&
+            __atomic_load_n(&smp_migration_hits[cpu], __ATOMIC_ACQUIRE) == 0)
+            kernel_test_halt("SMP migration: a CPU received no migrated work");
+    smp_wait_for_reap();
+    serial_write("SMP migration: affinity changes and CPU load balancing passed\n");
+}
+
 static volatile uint64_t smp_tlb_ready_mask;
 static volatile uint64_t smp_tlb_done;
 static volatile uint64_t smp_tlb_release;
@@ -1040,6 +1088,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
         kernel_test_halt("Scheduler: terminated task stack leak detected");
     serial_write("Scheduler: terminated task stacks reclaimed\n");
     smp_scheduler_self_test();
+    smp_migration_self_test();
     smp_tlb_self_test();
     smp_resource_self_test();
     __asm__ volatile("cli" ::: "memory");
