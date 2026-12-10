@@ -5,6 +5,8 @@
 #define TAG_BOOTLOADER 2u
 #define TAG_MEMORY_MAP 6u
 #define TAG_FRAMEBUFFER 8u
+#define TAG_ACPI_OLD 14u
+#define TAG_ACPI_NEW 15u
 #define MAX_MEMORY_REGIONS 256u
 
 struct multiboot_tag { uint32_t type, size; };
@@ -28,6 +30,8 @@ struct __attribute__((packed)) multiboot_framebuffer_tag {
 static dnl_memory_region_t memory_regions[MAX_MEMORY_REGIONS];
 static dnl_framebuffer_t framebuffer;
 static int has_framebuffer;
+static uintptr_t acpi_rsdp_address;
+static uint32_t acpi_rsdp_size;
 
 static _Noreturn void boot_halt(void) {
     __asm__ volatile("cli" ::: "memory");
@@ -77,6 +81,11 @@ _Noreturn void kernel_entry(uint32_t magic, uintptr_t multiboot_info) {
                     item_address += map->entry_size;
                 }
             }
+        } else if ((tag->type == TAG_ACPI_OLD || tag->type == TAG_ACPI_NEW) &&
+                   tag->size >= 28u &&
+                   (tag->type == TAG_ACPI_NEW || !acpi_rsdp_address)) {
+            acpi_rsdp_address = cursor + sizeof(*tag);
+            acpi_rsdp_size = tag->size - sizeof(*tag);
         } else if (tag->type == TAG_FRAMEBUFFER &&
                    tag->size >= sizeof(struct multiboot_framebuffer_tag)) {
             const struct multiboot_framebuffer_tag *fb =
@@ -119,7 +128,10 @@ _Noreturn void kernel_entry(uint32_t magic, uintptr_t multiboot_info) {
         .command_line = command_line,
         .framebuffer = has_framebuffer ? &framebuffer : 0,
         .bootloader_info_address = multiboot_info,
-        .bootloader_info_size = multiboot_size
+        .bootloader_info_size = multiboot_size,
+        .acpi_rsdp_address = acpi_rsdp_address,
+        .acpi_rsdp_size = acpi_rsdp_size,
+        .reserved2 = 0
     };
     kernel_main(&boot_info);
 }
