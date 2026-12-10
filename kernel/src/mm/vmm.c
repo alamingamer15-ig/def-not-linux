@@ -183,14 +183,11 @@ static int walk_page(uint64_t *root, uint64_t address, int create,
     if (!pd)
         return -1;
     walk->pde = &pd[c];
-    if (!(*walk->pde & PAGE_PRESENT)) {
-        if (!create)
-            return -1;
-        if (!next_table(pd, c, 1))
-            return -1;
-    }
+    if (!(*walk->pde & PAGE_PRESENT) && !create)
+        return -1;
 
-    uint64_t *pt = next_table(pd, c, 0);
+    /* create also splits an existing 2 MiB mapping when requested. */
+    uint64_t *pt = next_table(pd, c, create);
     if (!pt)
         return -1;
     walk->pte = &pt[d];
