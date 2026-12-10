@@ -1,0 +1,39 @@
+#ifndef DNL_FS_VFS_H
+#define DNL_FS_VFS_H
+#include <stddef.h>
+#include <stdint.h>
+#define DNL_VFS_O_RDONLY 0
+#define DNL_VFS_O_WRONLY 1
+#define DNL_VFS_O_RDWR 2
+#define DNL_VFS_O_CREAT 0x40
+#define DNL_VFS_O_EXCL 0x80
+#define DNL_VFS_O_TRUNC 0x200
+#define DNL_VFS_O_APPEND 0x400
+#define DNL_VFS_O_DIRECTORY 0x10000
+#define DNL_VFS_O_CLOEXEC 0x80000
+typedef struct {
+ uint64_t st_dev, st_ino, st_nlink;
+ uint32_t st_mode, st_uid, st_gid, __pad0;
+ uint64_t st_rdev;
+ int64_t st_size, st_blksize, st_blocks;
+ int64_t st_atime; uint64_t st_atime_nsec;
+ int64_t st_mtime; uint64_t st_mtime_nsec;
+ int64_t st_ctime; uint64_t st_ctime_nsec;
+ int64_t __reserved[3];
+} dnl_linux_stat_t;
+int dnl_vfs_init(void);
+int dnl_vfs_process_init(uint64_t pid);
+void dnl_vfs_process_close_all(uint64_t pid);
+int dnl_vfs_self_test(void);
+int64_t dnl_vfs_open(uint64_t pid,const char *path,uint32_t flags,uint32_t mode);
+int dnl_vfs_close(uint64_t pid,int fd);
+int64_t dnl_vfs_read(uint64_t pid,int fd,void *buffer,size_t count);
+int64_t dnl_vfs_write(uint64_t pid,int fd,const void *buffer,size_t count);
+int64_t dnl_vfs_lseek(uint64_t pid,int fd,int64_t offset,int whence);
+int dnl_vfs_fstat(uint64_t pid,int fd,dnl_linux_stat_t *status);
+int dnl_vfs_stat(uint64_t pid,const char *path,dnl_linux_stat_t *status);
+int64_t dnl_vfs_getdents64(uint64_t pid,int fd,void *buffer,size_t count);
+int dnl_vfs_mkdir(uint64_t pid,const char *path,uint32_t mode);
+int dnl_vfs_unlink(uint64_t pid,const char *path);
+int dnl_vfs_rmdir(uint64_t pid,const char *path);
+#endif

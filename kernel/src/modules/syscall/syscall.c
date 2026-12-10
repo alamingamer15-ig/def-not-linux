@@ -5,6 +5,7 @@
 #include "proc/process.h"
 #include "sched/task.h"
 #include "arch/x86_64/pit.h"
+#include "fs/vfs.h"
 
 #define COM1 0x3f8u
 #define UART_RBR 0u
@@ -35,68 +36,14 @@ static void console_write(const char *data, size_t length) {
     }
 }
 
-static int64_t linux_sys_write(uint64_t fd, uint64_t user_buffer,
-                              uint64_t count) {
-    if (fd != 1u && fd != 2u)
-        return -9; /* -EBADF */
-    if (!count)
-        return 0;
-    if (count > LINUX_MAX_RW_COUNT)
-        count = LINUX_MAX_RW_COUNT;
-    if (user_buffer > UINT64_MAX - count)
-        return -14; /* -EFAULT */
-
-    dnl_address_space_t *space =
-        process_get_address_space(process_current_pid());
-    if (!space || vmm_user_range_valid(space, user_buffer, count, 0) != 0)
-        return -14;
-
-    char buffer[128];
-    uint64_t written = 0;
-    while (written < count) {
-        size_t chunk = (size_t)(count - written);
-        if (chunk > sizeof(buffer))
-            chunk = sizeof(buffer);
-        if (copy_from_user(space, buffer, user_buffer + written, chunk) != 0)
-            return written ? (int64_t)written : -14;
-        console_write(buffer, chunk);
-        written += chunk;
-    }
-    return (int64_t)written;
-}
-
-static int64_t linux_sys_read(uint64_t fd, uint64_t user_buffer,
-                             uint64_t count) {
-    if (fd != 0u)
-        return -9; /* -EBADF */
-    if (!count)
-        return 0;
-    if (count > LINUX_MAX_RW_COUNT)
-        count = LINUX_MAX_RW_COUNT;
-    if (user_buffer > UINT64_MAX - count)
-        return -14;
-
-    dnl_address_space_t *space =
-        process_get_address_space(process_current_pid());
-    if (!space || vmm_user_range_valid(space, user_buffer, count, 1) != 0)
-        return -14;
-
-    uint64_t received = 0;
-    while (received < count) {
-        /* Initial stdin backend: blocking COM1 input, newline terminates read. */
-        while ((syscall_inb(COM1 + UART_LSR) & 1u) == 0)
-            __asm__ volatile("pause");
-        uint8_t value = syscall_inb(COM1 + UART_RBR);
-        if (value == '\r')
-            value = '\n';
-        if (copy_to_user(space, user_buffer + received, &value, 1u) != 0)
-            return received ? (int64_t)received : -14;
-        ++received;
-        if (value == '\n')
-            break;
-    }
-    return (int64_t)received;
-}
+static int copy_user_path(const dnl_address_space_t *space,uint64_t addr,char *path,size_t cap){if(!space||!addr||!path||cap<2)return -14;for(size_t i=0;i<cap;i++){if(addr>UINT64_MAX-i||copy_from_user(space,&path[i],addr+i,1))return -14;if(!path[i])return 0;}path[cap-1]=0;return -36;}
+static int64_t linux_sys_write(uint64_t fd,uint64_t user,uint64_t count){if(!count)return 0;if(count>LINUX_MAX_RW_COUNT)count=LINUX_MAX_RW_COUNT;dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||user>UINT64_MAX-count||vmm_user_range_valid(s,user,count,0))return -14;char buf[128];uint64_t done=0;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);if(copy_from_user(s,buf,user+done,n))return done?(int64_t)done:-14;if(fd==1||fd==2)console_write(buf,n);else{if(fd<3||fd>=32)return done?(int64_t)done:-9;int64_t r=dnl_vfs_write(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;n=(size_t)r;}done+=n;}return (int64_t)done;}
+static int64_t linux_sys_read(uint64_t fd,uint64_t user,uint64_t count){if(!count)return 0;if(count>LINUX_MAX_RW_COUNT)count=LINUX_MAX_RW_COUNT;dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||user>UINT64_MAX-count||vmm_user_range_valid(s,user,count,1))return -14;char buf[128];uint64_t done=0;if(fd==0){while(done<count){while((syscall_inb(COM1+UART_LSR)&1u)==0)__asm__ volatile("pause");uint8_t c=syscall_inb(COM1+UART_RBR);if(c=='\r')c='\n';if(copy_to_user(s,user+done,&c,1))return done?(int64_t)done:-14;done++;if(c=='\n')break;}return (int64_t)done;}if(fd<3||fd>=32)return -9;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);int64_t r=dnl_vfs_read(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;if(copy_to_user(s,user+done,buf,(size_t)r))return done?(int64_t)done:-14;done+=(uint64_t)r;if((size_t)r<n)break;}return (int64_t)done;}
+static int64_t linux_sys_open(uint64_t up,uint32_t flags,uint32_t mode){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];int r=copy_user_path(s,up,path,sizeof(path));return r?r:dnl_vfs_open(process_current_pid(),path,flags,mode);}
+static int64_t linux_sys_stat(uint64_t up,uint64_t us){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];dnl_linux_stat_t st;int r=copy_user_path(s,up,path,sizeof(path));if(r)return r;r=dnl_vfs_stat(process_current_pid(),path,&st);if(r)return r;return copy_to_user(s,us,&st,sizeof(st))? -14:0;}
+static int64_t linux_sys_fstat(uint64_t fd,uint64_t us){dnl_address_space_t *s=process_get_address_space(process_current_pid());dnl_linux_stat_t st;if(!s)return -14;int r=dnl_vfs_fstat(process_current_pid(),(int)fd,&st);if(r)return r;return copy_to_user(s,us,&st,sizeof(st))?-14:0;}
+static int64_t linux_sys_getdents(uint64_t fd,uint64_t ub,uint64_t count){dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||count>4096||ub>UINT64_MAX-count||vmm_user_range_valid(s,ub,count,1))return -14;uint8_t buf[512];uint64_t done=0;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);int64_t r=dnl_vfs_getdents64(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;if(copy_to_user(s,ub+done,buf,(size_t)r))return done?(int64_t)done:-14;done+=(uint64_t)r;if((size_t)r<n)break;}return (int64_t)done;}
+static int64_t linux_sys_path(uint64_t up,uint32_t mode,uint32_t op){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];int r=copy_user_path(s,up,path,sizeof(path));if(r)return r;uint64_t pid=process_current_pid();if(op==0)return dnl_vfs_mkdir(pid,path,mode);if(op==1)return dnl_vfs_rmdir(pid,path);if(op==2)return dnl_vfs_unlink(pid,path);return -38;}
 
 
 #define LINUX_UTS_FIELD_LEN 65u
@@ -169,6 +116,27 @@ int64_t dnl_x86_64_syscall_dispatch(
     switch ((uint32_t)frame->rax) {
     case DNL_LINUX_X86_64_NR_READ:
         return linux_sys_read(frame->rdi, frame->rsi, frame->rdx);
+    case DNL_LINUX_X86_64_NR_OPEN:
+        return linux_sys_open(frame->rdi,(uint32_t)frame->rsi,(uint32_t)frame->rdx);
+    case DNL_LINUX_X86_64_NR_CLOSE:
+        return dnl_vfs_close(process_current_pid(),(int)frame->rdi);
+    case DNL_LINUX_X86_64_NR_STAT:
+    case DNL_LINUX_X86_64_NR_LSTAT:
+        return linux_sys_stat(frame->rdi,frame->rsi);
+    case DNL_LINUX_X86_64_NR_FSTAT:
+        return linux_sys_fstat(frame->rdi,frame->rsi);
+    case DNL_LINUX_X86_64_NR_LSEEK:
+        return dnl_vfs_lseek(process_current_pid(),(int)frame->rdi,(int64_t)frame->rsi,(int)frame->rdx);
+    case DNL_LINUX_X86_64_NR_MKDIR:
+        return linux_sys_path(frame->rdi,(uint32_t)frame->rsi,0);
+    case DNL_LINUX_X86_64_NR_RMDIR:
+        return linux_sys_path(frame->rdi,0,1);
+    case DNL_LINUX_X86_64_NR_CREAT:
+        return linux_sys_open(frame->rdi,DNL_VFS_O_CREAT|DNL_VFS_O_TRUNC|DNL_VFS_O_WRONLY,(uint32_t)frame->rsi);
+    case DNL_LINUX_X86_64_NR_UNLINK:
+        return linux_sys_path(frame->rdi,0,2);
+    case DNL_LINUX_X86_64_NR_GETDENTS64:
+        return linux_sys_getdents(frame->rdi,frame->rsi,frame->rdx);
     case DNL_LINUX_X86_64_NR_WRITE:
         return linux_sys_write(frame->rdi, frame->rsi, frame->rdx);
     case DNL_LINUX_X86_64_NR_SCHED_YIELD:

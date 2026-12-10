@@ -127,6 +127,25 @@ implementation. `open` (2) and `close` (3) await the VFS; `mmap` (9),
 `munmap` (11), and `brk` (12) await complete compatible mapping and heap
 management. Unsupported syscall numbers return `-ENOSYS` (`-38`).
 
+### Virtual filesystem and RAM filesystem
+
+The initial VFS is implemented in `kernel/src/fs/vfs.c`, with its API in
+`kernel/include/fs/vfs.h`. It provides an in-memory root with `/tmp`,
+`/dev`, `/proc`, `/home`, and `/etc`, regular files, directories,
+pathname lookup, per-process file descriptor tables, and descriptor cleanup
+during process teardown.
+
+The initial Linux x86_64 filesystem syscall subset includes `open` (2),
+`close` (3), `stat` (4), `fstat` (5), `lstat` (6), `lseek` (8),
+`mkdir` (83), `rmdir` (84), `creat` (85), `unlink` (87), and
+`getdents64` (217), plus file-backed `read` (0) and `write` (1).
+
+This is RAM-only: contents disappear on reboot and each regular file is
+currently limited to 4096 bytes. Symlinks, hard links, mounts, permission
+enforcement, block devices, persistent storage, and complete Linux descriptor
+semantics remain future work. The kernel boot self-test exercises file
+creation, read/write, seeking, stat, directory creation/removal, and unlink.
+
 ### Ring 3 is not the same as userspace
 
 Ring 3 describes the CPU's unprivileged execution level. The kernel can enter

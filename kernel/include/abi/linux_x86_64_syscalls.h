@@ -3,6 +3,17 @@
 
 /* Linux x86-64 syscall numbers from arch/x86/entry/syscalls/syscall_64.tbl. */
 #define DNL_LINUX_X86_64_NR_READ        0
+#define DNL_LINUX_X86_64_NR_OPEN        2
+#define DNL_LINUX_X86_64_NR_CLOSE       3
+#define DNL_LINUX_X86_64_NR_STAT        4
+#define DNL_LINUX_X86_64_NR_FSTAT       5
+#define DNL_LINUX_X86_64_NR_LSTAT       6
+#define DNL_LINUX_X86_64_NR_LSEEK       8
+#define DNL_LINUX_X86_64_NR_MKDIR       83
+#define DNL_LINUX_X86_64_NR_RMDIR       84
+#define DNL_LINUX_X86_64_NR_CREAT       85
+#define DNL_LINUX_X86_64_NR_UNLINK      87
+#define DNL_LINUX_X86_64_NR_GETDENTS64 217
 #define DNL_LINUX_X86_64_NR_WRITE       1
 #define DNL_LINUX_X86_64_NR_SCHED_YIELD 24
 #define DNL_LINUX_X86_64_NR_GETPID      39

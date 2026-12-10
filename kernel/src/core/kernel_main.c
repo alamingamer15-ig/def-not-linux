@@ -27,6 +27,7 @@
 #include "time/timer.h"
 #include "sync/spinlock.h"
 #include "sync/rwlock.h"
+#include "fs/vfs.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -548,6 +549,9 @@ static void process_self_test(void) {
     process_test_terminated = 0;
     if (process_init() != 0)
         kernel_test_halt("Process: initialization failed");
+    if (dnl_vfs_self_test() != 0)
+        kernel_test_halt("VFS: RAM filesystem self-test failed");
+    serial_write("VFS: RAM filesystem create/read/write/seek/stat/directory/unlink tests passed\n");
 
     const uint64_t image_size = build_process_test_elf();
     process_test_elf_header_t *header =

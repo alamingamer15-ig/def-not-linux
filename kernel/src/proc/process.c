@@ -8,6 +8,7 @@
 #include "kernel/object.h"
 #include "proc/thread.h"
 #include "cpu/local.h"
+#include "fs/vfs.h"
 
 #define PROCESS_MAX 16u
 
@@ -131,6 +132,7 @@ uint64_t process_get_parent_pid(uint64_t pid) {
 }
 
 int process_init(void) {
+    if (dnl_vfs_init() != 0) return -1;
     const uint64_t flags = irq_save();
     for (uint32_t i = 0; i < PROCESS_MAX; ++i) {
         clear_process(&processes[i]);
@@ -141,7 +143,7 @@ int process_init(void) {
     processes[0].state = PROCESS_RUNNING;
     next_pid = DNL_PROCESS_KERNEL_PID + 1u;
     irq_restore(flags);
-    return 0;
+    return dnl_vfs_process_init(DNL_PROCESS_KERNEL_PID);
 }
 
 int process_create_user(uint64_t parent_pid, const uint8_t *image,
@@ -234,6 +236,13 @@ int process_create_user(uint64_t parent_pid, const uint8_t *image,
     }
 
     process->task_id = (uint64_t)task_id;
+    if (dnl_vfs_process_init(process->pid) != 0) {
+        (void)scheduler_terminate_task((uint64_t)task_id);
+        vmm_address_space_destroy(&process->address_space);
+        clear_process(process);
+        irq_restore(flags);
+        return -1;
+    }
     *pid_out = process->pid;
     irq_restore(flags);
     return 0;
@@ -432,6 +441,13 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
     }
 
     process->task_id = (uint64_t)task_id;
+    if (dnl_vfs_process_init(process->pid) != 0) {
+        (void)scheduler_terminate_task((uint64_t)task_id);
+        vmm_address_space_destroy(&process->address_space);
+        clear_process(process);
+        irq_restore(irq_flags);
+        return -1;
+    }
     *pid_out = process->pid;
     irq_restore(irq_flags);
     return 0;
@@ -484,6 +500,7 @@ int process_terminate(uint64_t pid, int exit_status) {
 
     dnl_thread_terminate_process(pid);
     dnl_handle_table_close_all(&process->handles);
+    dnl_vfs_process_close_all(pid);
     vmm_address_space_destroy(&process->address_space);
     process->task_id = 0;
     process->state = PROCESS_EXITED;
@@ -529,6 +546,7 @@ int process_wait(uint64_t parent_pid, uint64_t child_pid, int *exit_status) {
 
         /* The exiting task has switched away before its parent can reap it. */
         dnl_handle_table_close_all(&child->handles);
+        dnl_vfs_process_close_all(child_pid);
         vmm_address_space_destroy(&child->address_space);
 
         const uint64_t reap_flags = irq_save();
