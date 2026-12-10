@@ -103,22 +103,26 @@ TLB shootdowns and concurrent memory-management paths also need further work.
 The current local-APIC implementation uses xAPIC and does not support x2APIC.
 SMP is currently an x86_64 feature; i686 and AArch64 are not yet SMP-equivalent.
 
-### Linux x86_64 syscall ABI — initial implementation
+### Linux x86_64 syscall module
 
-The first native x86_64 syscall path is wired through the CPU `SYSCALL`/`SYSRET`
-mechanism and uses Linux's x86_64 syscall numbers and register convention. The
-initial implemented calls are:
+The syscall handlers live under `kernel/src/modules/syscall/`; the x86-64
+entry/CPU setup remains architecture-specific. The current implemented calls
+use Linux x86-64 syscall numbers:
 
-- `sched_yield` — syscall 24.
-- `getpid` — syscall 39.
+- `read` (0): blocking input from the initial COM1 serial console, ending on newline.
+- `write` (1): stdout/stderr output to the COM1 serial console.
+- `sched_yield` (24).
+- `getpid` (39).
+- `exit_group` (231): terminates the process and defers address-space/handle
+  cleanup until the parent reaps it.
 
-Unknown or not-yet-implemented numbers return Linux `-ENOSYS` (`-38`). A
-Ring 3 smoke test invokes `getpid` and checks the returned process ID.
-This is only the beginning of syscall compatibility: file, memory, signal,
-process-creation, descriptor, and time syscalls are not implemented yet.
-The syscall number source is Linux's
-`arch/x86/entry/syscalls/syscall_64.tbl`; this project implements its own
-handlers and does not import Linux's full syscall implementation.
+`exit` (60) is not implemented yet because its Linux semantics terminate only
+the calling thread; this kernel does not yet have Linux-compatible thread-group
+exit semantics. Unsupported syscall numbers return `-ENOSYS` (`-38`).
+The current `read`/`write` implementation is a serial-console backend, not a
+complete Linux TTY or file-descriptor/VFS implementation. `open` (2) and
+`close` (3) await the VFS; `mmap` (9), `munmap` (11), and `brk` (12) await
+complete compatible mapping and heap management.
 
 ### Ring 3 is not the same as userspace
 
