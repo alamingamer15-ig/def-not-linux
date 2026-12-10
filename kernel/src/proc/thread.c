@@ -171,25 +171,42 @@ int dnl_thread_terminate(uint64_t tid) {
 }
 
 void dnl_thread_terminate_process(uint64_t owner_pid) {
-    if (!owner_pid) return;
+    if (!owner_pid)
+        return;
+    uint64_t tids[DNL_THREAD_MAX];
+    uint32_t count = 0;
+    const uint64_t flags = irq_save();
     for (uint32_t i = 0; i < DNL_THREAD_MAX; ++i) {
-        const uint64_t flags = irq_save();
         thread_record_t *thread = &threads[i];
-        const uint64_t tid = thread->state == THREAD_RUNNING &&
-            thread->owner_pid == owner_pid ? thread->tid : 0;
-        irq_restore(flags);
-        if (tid && dnl_thread_terminate(tid) == 0) {
-            const uint64_t cleanup_flags = irq_save();
-            thread_record_t *finished = find_thread(tid);
-            if (finished) {
-                finished->state = THREAD_FREE;
-                finished->tid = 0;
-                finished->owner_pid = 0;
-                finished->entry = 0;
-                finished->argument = 0;
-            }
-            irq_restore(cleanup_flags);
+        if (thread->state == THREAD_FREE || thread->owner_pid != owner_pid)
+            continue;
+        thread->state = THREAD_EXITED;
+        thread->exit_code = -1;
+        if (thread->tid)
+            tids[count++] = thread->tid;
+    }
+    irq_restore(flags);
+
+    const uint64_t current = scheduler_current_id();
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint64_t tid = tids[i];
+        if (tid != current)
+            (void)scheduler_terminate_task(tid);
+        while (tid != current && !scheduler_task_stopped(tid))
+            __asm__ volatile("pause");
+
+        if (tid == current)
+            continue;
+        const uint64_t cleanup_flags = irq_save();
+        thread_record_t *finished = find_thread(tid);
+        if (finished && finished->owner_pid == owner_pid) {
+            finished->state = THREAD_FREE;
+            finished->tid = 0;
+            finished->owner_pid = 0;
+            finished->entry = 0;
+            finished->argument = 0;
         }
+        irq_restore(cleanup_flags);
     }
 }
 
