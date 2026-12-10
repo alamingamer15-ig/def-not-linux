@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include "arch/cpu.h"
 #define PL011_BASE 0x09000000u
 #define UART_DR (*(volatile uint32_t *)(uintptr_t)(PL011_BASE + 0x00u))
 #define UART_FR (*(volatile uint32_t *)(uintptr_t)(PL011_BASE + 0x18u))
@@ -14,7 +15,7 @@ static void uart_init(void) {
     UART_CR = (1u << 9) | (1u << 8) | 1u;
 }
 static void uart_putc(char value) {
-    while (UART_FR & (1u << 5)) __asm__ volatile("yield");
+    while (UART_FR & (1u << 5)) dnl_cpu_relax();
     UART_DR = (uint32_t)(uint8_t)value;
 }
 static void uart_write(const char *text) {
@@ -29,5 +30,5 @@ void arm64_kernel_main(void) {
     uart_write("Architecture: AArch64 (arm64)\n");
     uart_write("Boot: AArch64 Image entry\n");
     uart_write("UART: PL011 initialized\n");
-    for (;;) __asm__ volatile("msr daifset, #0xf; wfe");
+    dnl_cpu_halt();
 }

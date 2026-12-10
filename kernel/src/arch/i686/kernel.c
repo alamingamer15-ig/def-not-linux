@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include "arch/cpu.h"
 #define VGA_TEXT ((volatile uint16_t *)0xB8000)
 #define COM1 0x3F8u
 #define MULTIBOOT2_MAGIC 0x36D76289u
@@ -18,7 +19,7 @@ static void serial_init(void) {
 }
 static void serial_write(const char *s) {
     while (*s) {
-        while (!(inb(COM1 + 5) & 0x20)) __asm__ volatile("pause");
+        while (!(inb(COM1 + 5) & 0x20)) dnl_cpu_relax();
         if (*s == '\n') outb(COM1, '\r');
         outb(COM1, (uint8_t)*s++);
     }
@@ -33,7 +34,7 @@ void i686_kernel_main(uint32_t magic, uint32_t multiboot_info) {
     serial_init();
     if (magic != MULTIBOOT2_MAGIC) {
         serial_write("def-not-linux i686: invalid Multiboot2 magic\n");
-        for (;;) __asm__ volatile("cli; hlt");
+        dnl_cpu_halt();
     }
     vga_clear();
     serial_write("def-not-linux\nArchitecture: i686 (32-bit)\n");
