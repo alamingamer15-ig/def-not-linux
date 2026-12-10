@@ -1,4 +1,5 @@
 #include "arch/x86_64/apic.h"
+#include "sync/spinlock.h"
 
 #define IA32_APIC_BASE_MSR 0x1bu
 #define APIC_BASE_ENABLE (1ull << 11)
@@ -23,6 +24,7 @@
 
 static volatile uint32_t *lapic;
 static int available;
+static dnl_spinlock_t icr_lock = DNL_SPINLOCK_INITIALIZER;
 
 static inline void cpuid(uint32_t leaf, uint32_t subleaf,
                          uint32_t *a, uint32_t *b,
@@ -104,31 +106,46 @@ static int lapic_wait_delivery(void) {
 int lapic_send_ipi(uint32_t destination, uint8_t vector) {
     if (!available || destination > 0xffu || vector < 0x20u)
         return -1;
-    if (lapic_wait_delivery() != 0)
-        return -1;
-    lapic_write(APIC_ICR_HIGH, destination << 24);
-    lapic_write(APIC_ICR_LOW, vector);
-    return lapic_wait_delivery();
+    const uint64_t flags = dnl_spin_lock_irqsave(&icr_lock);
+    int result = -1;
+    if (lapic_wait_delivery() == 0) {
+        lapic_write(APIC_ICR_HIGH, destination << 24);
+        lapic_write(APIC_ICR_LOW, vector);
+        result = lapic_wait_delivery();
+    }
+    dnl_spin_unlock_irqrestore(&icr_lock, flags);
+    return result;
 }
 
 int lapic_send_init(uint32_t destination) {
-    if (!available || destination > 0xffu || lapic_wait_delivery() != 0)
+    if (!available || destination > 0xffu)
         return -1;
-    lapic_write(APIC_ICR_HIGH, destination << 24);
-    lapic_write(APIC_ICR_LOW, APIC_ICR_INIT |
-                APIC_ICR_LEVEL_ASSERT | APIC_ICR_TRIGGER_LEVEL);
-    if (lapic_wait_delivery() != 0)
-        return -1;
-    /* Complete the INIT assert/deassert sequence before sending SIPI. */
-    lapic_write(APIC_ICR_LOW, APIC_ICR_INIT | APIC_ICR_TRIGGER_LEVEL);
-    return lapic_wait_delivery();
+    const uint64_t flags = dnl_spin_lock_irqsave(&icr_lock);
+    int result = -1;
+    if (lapic_wait_delivery() == 0) {
+        lapic_write(APIC_ICR_HIGH, destination << 24);
+        lapic_write(APIC_ICR_LOW, APIC_ICR_INIT |
+                    APIC_ICR_LEVEL_ASSERT | APIC_ICR_TRIGGER_LEVEL);
+        if (lapic_wait_delivery() == 0) {
+            /* Complete the INIT assert/deassert sequence before SIPI. */
+            lapic_write(APIC_ICR_LOW, APIC_ICR_INIT | APIC_ICR_TRIGGER_LEVEL);
+            result = lapic_wait_delivery();
+        }
+    }
+    dnl_spin_unlock_irqrestore(&icr_lock, flags);
+    return result;
 }
 
 int lapic_send_startup(uint32_t destination, uint8_t startup_vector) {
-    if (!available || destination > 0xffu || startup_vector == 0u ||
-        lapic_wait_delivery() != 0)
+    if (!available || destination > 0xffu || startup_vector == 0u)
         return -1;
-    lapic_write(APIC_ICR_HIGH, destination << 24);
-    lapic_write(APIC_ICR_LOW, APIC_ICR_STARTUP | startup_vector);
-    return lapic_wait_delivery();
+    const uint64_t flags = dnl_spin_lock_irqsave(&icr_lock);
+    int result = -1;
+    if (lapic_wait_delivery() == 0) {
+        lapic_write(APIC_ICR_HIGH, destination << 24);
+        lapic_write(APIC_ICR_LOW, APIC_ICR_STARTUP | startup_vector);
+        result = lapic_wait_delivery();
+    }
+    dnl_spin_unlock_irqrestore(&icr_lock, flags);
+    return result;
 }
