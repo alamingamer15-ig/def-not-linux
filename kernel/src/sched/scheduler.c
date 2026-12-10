@@ -9,6 +9,7 @@
 static dnl_task_t tasks[DNL_TASK_MAX];
 static dnl_task_t bootstrap_tasks[DNL_MAX_CPUS];
 static dnl_task_t *current_tasks[DNL_MAX_CPUS];
+static dnl_task_t *switching_tasks[DNL_MAX_CPUS];
 static volatile uint32_t scheduler_lock;
 static volatile uint32_t scheduler_ready;
 static uint64_t next_task_id, tick_count, created_count, completed_count, reaped_count;
@@ -55,7 +56,7 @@ static void request_reschedule_all(void) {
 }
 static int is_current_task(const dnl_task_t *task) {
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
-        if (current_tasks[cpu] == task)
+        if (current_tasks[cpu] == task || switching_tasks[cpu] == task)
             return 1;
     return 0;
 }
@@ -151,6 +152,8 @@ static void switch_from_current(uint32_t cpu, uint64_t flags) {
     dnl_cpu_local_t *local = cpu_local_get(cpu);
     if (local)
         local->current_task = next;
+    if (next != previous)
+        switching_tasks[cpu] = previous;
     unlock_scheduler();
 
     if (next != previous) {
@@ -528,6 +531,12 @@ int scheduler_task_stopped(uint64_t task_id) {
     unlock_scheduler();
     irq_restore(flags);
     return stopped;
+}
+
+void scheduler_switch_complete(void) {
+    const uint32_t cpu = current_cpu();
+    if (cpu < DNL_MAX_CPUS)
+        __atomic_store_n(&switching_tasks[cpu], 0, __ATOMIC_RELEASE);
 }
 
 void scheduler_ap_idle(void) {
