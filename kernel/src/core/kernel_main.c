@@ -623,6 +623,7 @@ static void smp_scheduler_self_test(void) {
 #define SMP_TLB_TEST_VA 0x0000004000000000ull
 #define SMP_TEST_TIMEOUT_TICKS 1000u
 
+static void smp_wait_for_reap(void);
 static volatile uint64_t smp_migration_hits[DNL_MAX_CPUS];
 static volatile uint64_t smp_migration_done;
 
