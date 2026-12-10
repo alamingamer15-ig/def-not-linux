@@ -473,7 +473,7 @@ int vmm_address_space_unmap_page(dnl_address_space_t *space,
         (virtual_address & 0xfffu))
         return -1;
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
+    if (!__atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE) || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
         return -1;
     }
@@ -511,13 +511,13 @@ int vmm_address_space_unmap_page(dnl_address_space_t *space,
 int vmm_address_space_map_page(dnl_address_space_t *space,
                                uint64_t virtual_address,
                                uint64_t physical_address, uint64_t flags) {
-    if (!space || !space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) ||
+    if (!space || !__atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE) || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) ||
         virtual_address < DNL_USER_VIRTUAL_BASE ||
         virtual_address >= DNL_USER_VIRTUAL_LIMIT ||
         !(flags & DNL_VM_USER))
         return -1;
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
+    if (!__atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE) || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
         return -1;
     }
@@ -552,7 +552,7 @@ int vmm_user_range_valid(const dnl_address_space_t *space,
     if (end >= DNL_USER_VIRTUAL_LIMIT || !canonical_address(end))
         return -1;
     const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
+    if (!__atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE) || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, flags);
         return -1;
     }
