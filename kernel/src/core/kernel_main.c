@@ -843,18 +843,23 @@ static void smp_allocator_worker(void *argument) {
         for (uint32_t i = 0; i < SMP_ALLOCATOR_BATCH; ++i) {
             const uint64_t page = smp_allocator_pages[cpu][i];
             const uint8_t *block = smp_heap_blocks[cpu][i];
-            if (page && other != cpu)
-                for (uint32_t j = 0; j < SMP_ALLOCATOR_BATCH; ++j)
-                    if (page == smp_allocator_pages[other][j] &&
-                        smp_allocator_pages[other][j])
+            for (uint32_t j = 0; j < SMP_ALLOCATOR_BATCH; ++j) {
+                const uint64_t other_page = smp_allocator_pages[other][j];
+                const uint8_t *other_block = smp_heap_blocks[other][j];
+                if (page && other_page &&
+                    (other > cpu || (other == cpu && j > i)) &&
+                    page == other_page)
+                    __atomic_add_fetch(&smp_allocator_errors, 1u,
+                                       __ATOMIC_RELAXED);
+                if (block && other_block &&
+                    (other > cpu || (other == cpu && j > i))) {
+                    const uintptr_t a = (uintptr_t)block;
+                    const uintptr_t b = (uintptr_t)other_block;
+                    if (a < b + 64u && b < a + 64u)
                         __atomic_add_fetch(&smp_allocator_errors, 1u,
                                            __ATOMIC_RELAXED);
-            if (block && other != cpu)
-                for (uint32_t j = 0; j < SMP_ALLOCATOR_BATCH; ++j)
-                    if (block == smp_heap_blocks[other][j] &&
-                        smp_heap_blocks[other][j])
-                        __atomic_add_fetch(&smp_allocator_errors, 1u,
-                                           __ATOMIC_RELAXED);
+                }
+            }
             if (block)
                 for (uint32_t b = 0; b < 64u; ++b)
                     if (block[b] != (uint8_t)(cpu ^ i ^ b))
