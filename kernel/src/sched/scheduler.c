@@ -132,7 +132,8 @@ static void rebalance_ready_tasks(void) {
                 (best == DNL_MAX_CPUS || load[cpu] < load[best]))
                 best = cpu;
         }
-        if (best < DNL_MAX_CPUS && best != task->cpu_id &&
+        if (task->cpu_id < DNL_MAX_CPUS && best < DNL_MAX_CPUS &&
+            best != task->cpu_id &&
             load[task->cpu_id] > load[best] + 1u) {
             --load[task->cpu_id];
             ++load[best];
