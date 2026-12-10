@@ -484,7 +484,15 @@ int scheduler_terminate_task(uint64_t task_id) {
         dnl_task_t *task = &tasks[i];
         if (task->id != task_id)
             continue;
-        if (task->state != DNL_TASK_READY && task->state != DNL_TASK_BLOCKED) {
+        if (task->state != DNL_TASK_READY &&
+            task->state != DNL_TASK_BLOCKED &&
+            task->state != DNL_TASK_RUNNING) {
+            unlock_scheduler();
+            irq_restore(flags);
+            return -1;
+        }
+        if (task->state == DNL_TASK_RUNNING &&
+            task->cpu_id == current_cpu()) {
             unlock_scheduler();
             irq_restore(flags);
             return -1;
