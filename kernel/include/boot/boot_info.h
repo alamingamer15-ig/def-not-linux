@@ -44,6 +44,9 @@ typedef struct {
     const dnl_framebuffer_t *framebuffer;
     uint64_t bootloader_info_address;
     uint64_t bootloader_info_size;
+    uint64_t acpi_rsdp_address;
+    uint32_t acpi_rsdp_size;
+    uint32_t reserved2;
 } dnl_boot_info_t;
 
 _Noreturn void kernel_entry(uint32_t magic, uintptr_t multiboot_info);
