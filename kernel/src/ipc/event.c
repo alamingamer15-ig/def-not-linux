@@ -1,7 +1,53 @@
 #include "ipc/event.h"
-static uint64_t irq_save(void){uint64_t f;__asm__ volatile("pushfq; popq %0; cli":"=r"(f)::"memory");return f;}
-static void irq_restore(uint64_t f){if(f&(1ull<<9))__asm__ volatile("sti":::"memory");}
-void dnl_event_init(dnl_event_t *e,int manual,int initial){if(!e)return;dnl_object_init(&e->object,DNL_OBJECT_EVENT,0);e->signaled=initial?1u:0u;e->manual_reset=manual?1u:0u;wait_queue_init(&e->waiters);}
-int dnl_event_signal(dnl_event_t *e){if(!e)return -1;uint64_t f=irq_save();e->signaled=1u;if(e->manual_reset)(void)wait_queue_wake_all(&e->waiters);else (void)wait_queue_wake_one(&e->waiters);irq_restore(f);return 0;}
-int dnl_event_reset(dnl_event_t *e){if(!e)return -1;uint64_t f=irq_save();e->signaled=0u;irq_restore(f);return 0;}
-int dnl_event_wait(dnl_event_t *e){if(!e)return -1;for(;;){uint64_t f=irq_save();if(e->signaled){if(!e->manual_reset)e->signaled=0u;irq_restore(f);return 0;}int r=wait_queue_sleep(&e->waiters);irq_restore(f);if(r!=0)return -1;}}
+#include "sched/task.h"
+
+void dnl_event_init(dnl_event_t *event, int manual_reset, int initially_signaled) {
+    if (!event)
+        return;
+    dnl_object_init(&event->object, DNL_OBJECT_EVENT, 0);
+    event->signaled = initially_signaled ? 1u : 0u;
+    event->manual_reset = manual_reset ? 1u : 0u;
+    dnl_spinlock_init(&event->lock);
+    wait_queue_init(&event->waiters);
+}
+
+int dnl_event_signal(dnl_event_t *event) {
+    if (!event)
+        return -1;
+    const uint64_t flags = dnl_spin_lock_irqsave(&event->lock);
+    event->signaled = 1u;
+    if (event->manual_reset)
+        (void)wait_queue_wake_all(&event->waiters);
+    else
+        (void)wait_queue_wake_one(&event->waiters);
+    dnl_spin_unlock_irqrestore(&event->lock, flags);
+    return 0;
+}
+
+int dnl_event_reset(dnl_event_t *event) {
+    if (!event)
+        return -1;
+    const uint64_t flags = dnl_spin_lock_irqsave(&event->lock);
+    event->signaled = 0u;
+    dnl_spin_unlock_irqrestore(&event->lock, flags);
+    return 0;
+}
+
+int dnl_event_wait(dnl_event_t *event) {
+    if (!event)
+        return -1;
+    for (;;) {
+        const uint64_t flags = dnl_spin_lock_irqsave(&event->lock);
+        if (event->signaled) {
+            if (!event->manual_reset)
+                event->signaled = 0u;
+            dnl_spin_unlock_irqrestore(&event->lock, flags);
+            return 0;
+        }
+        const int result = wait_queue_prepare_sleep(&event->waiters);
+        dnl_spin_unlock_irqrestore(&event->lock, flags);
+        if (result != 0)
+            return -1;
+        scheduler_yield();
+    }
+}
