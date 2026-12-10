@@ -10,7 +10,7 @@ run_test() {
     local log="build/qemu-serial-${mode}.log"
     set +e
     timeout --signal=TERM 15s qemu-system-x86_64 \
-        -M q35 -cpu qemu64 -m 256M -vga std \
+        -M q35 -cpu qemu64 -smp 4 -m 256M -vga std \
         "$@" -cdrom "$ISO" -boot d \
         -display none -monitor none -serial "file:$log" \
         -no-reboot -no-shutdown
@@ -53,6 +53,12 @@ run_test() {
 
     if ! grep -Fq "Local APIC: enabled" "$log"; then
         echo "QEMU $mode did not initialize the Local APIC (QEMU exit: $status)." >&2
+        cat "$log" >&2
+        exit 1
+    fi
+
+    if ! grep -Fq "SMP: discovered 4 enabled ACPI CPUs; online 4" "$log"; then
+        echo "QEMU $mode did not bring all four CPUs online (QEMU exit: $status)." >&2
         cat "$log" >&2
         exit 1
     fi
