@@ -1,6 +1,8 @@
 #include "mm/vmm.h"
 #include "mm/pmm.h"
 #include "cpu/local.h"
+#include "arch/x86_64/apic.h"
+#include "sync/spinlock.h"
 
 #define PAGE_MASK 0x000ffffffffff000ull
 #define PAGE_PRESENT 0x001ull
@@ -17,6 +19,9 @@ extern uint64_t page_map_level4[];
 static uint64_t *root_table;
 static dnl_address_space_t *active_spaces[DNL_MAX_CPUS];
 static int nx_enabled;
+static dnl_spinlock_t vmm_lock = DNL_SPINLOCK_INITIALIZER;
+static volatile uint64_t tlb_sequence;
+static volatile uint64_t tlb_ack[DNL_MAX_CPUS];
 
 typedef struct {
     uint64_t *pml4e;
@@ -42,9 +47,63 @@ static uint64_t read_cr3(void) {
     return value & PAGE_MASK;
 }
 
-static void invalidate_if_active(uint64_t root_physical, uint64_t address) {
-    if (read_cr3() == root_physical)
-        __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
+static int tlb_shootdown(uint64_t root_physical, uint64_t address,
+                           int full_flush) {
+    if (read_cr3() == root_physical) {
+        if (full_flush) {
+            __asm__ volatile("mov %%cr3, %%rax; mov %%rax, %%cr3"
+                             ::: "rax", "memory");
+        } else {
+            __asm__ volatile("invlpg (%0)" : : "r"(address) : "memory");
+        }
+    }
+
+    const uint64_t mask = cpu_local_online_mask();
+    const uint32_t self = cpu_local_current_id();
+    uint64_t targets = mask & ~(1ull << self);
+    if (!targets)
+        return 0;
+    if (!lapic_is_available())
+        return -1;
+
+    uint64_t sequence = __atomic_add_fetch(&tlb_sequence, 1u, __ATOMIC_ACQ_REL);
+    if (!sequence)
+        sequence = __atomic_add_fetch(&tlb_sequence, 1u, __ATOMIC_ACQ_REL);
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        if (targets & (1ull << cpu))
+            __atomic_store_n(&tlb_ack[cpu], 0u, __ATOMIC_RELEASE);
+
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
+        if (!(targets & (1ull << cpu)))
+            continue;
+        dnl_cpu_local_t *local = cpu_local_get(cpu);
+        if (!local || lapic_send_ipi(local->apic_id, 0xf0u) != 0)
+            return -1;
+    }
+
+    for (uint32_t spin = 0; spin < 10000000u; ++spin) {
+        uint64_t pending = targets;
+        for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+            if ((pending & (1ull << cpu)) &&
+                __atomic_load_n(&tlb_ack[cpu], __ATOMIC_ACQUIRE) == sequence)
+                pending &= ~(1ull << cpu);
+        if (!pending)
+            return 0;
+        __asm__ volatile("pause");
+    }
+    return -1;
+}
+
+void vmm_tlb_shootdown_ipi(void) {
+    uint64_t cr3;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile("mov %0, %%cr3" : : "r"(cr3) : "memory");
+    const uint32_t cpu = cpu_local_current_id();
+    if (cpu < DNL_MAX_CPUS) {
+        const uint64_t sequence =
+            __atomic_load_n(&tlb_sequence, __ATOMIC_ACQUIRE);
+        __atomic_store_n(&tlb_ack[cpu], sequence, __ATOMIC_RELEASE);
+    }
 }
 
 static uint64_t *next_table(uint64_t *parent, unsigned index, int create) {
@@ -145,7 +204,10 @@ static int map_page_root(uint64_t *root, uint64_t root_physical,
         entry_flags |= PAGE_NX;
 
     *walk.pte = (physical_address & PAGE_MASK) | entry_flags;
-    invalidate_if_active(root_physical, virtual_address);
+    if (tlb_shootdown(root_physical, virtual_address, 0) != 0) {
+        *walk.pte = 0;
+        return -1;
+    }
     return 0;
 }
 
