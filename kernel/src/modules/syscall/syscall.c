@@ -6,6 +6,8 @@
 #include "sched/task.h"
 #include "arch/x86_64/pit.h"
 #include "fs/vfs.h"
+#include "mm/heap.h"
+#include "modules/kmod.h"
 
 #define COM1 0x3f8u
 #define UART_RBR 0u
@@ -153,12 +155,63 @@ static int64_t linux_sys_nanosleep(uint64_t user_request, uint64_t user_remainin
     return scheduler_sleep_ticks(ticks) == 0 ? 0 : -4;
 }
 
+static int64_t linux_sys_init_module(uint64_t user_image,
+                                      uint64_t image_size,
+                                      uint64_t user_parameters) {
+    /* The current kernel has no module-parameter parser or capability model. */
+    if (!user_image || !image_size || image_size > 512u * 1024u)
+        return -22;
+    dnl_address_space_t *space =
+        process_get_address_space(process_current_pid());
+    if (!space || user_image > UINT64_MAX - image_size ||
+        vmm_user_range_valid(space, user_image, image_size, 0))
+        return -14;
+    if (user_parameters) {
+        char first = 0;
+        if (copy_from_user(space, &first, user_parameters, 1u))
+            return -14;
+        if (first)
+            return -38;
+    }
+    void *image = kmalloc((size_t)image_size);
+    if (!image)
+        return -12;
+    if (copy_from_user(space, image, user_image, (size_t)image_size)) {
+        (void)kfree(image);
+        return -14;
+    }
+    const int result = dnl_kmod_load(image, (size_t)image_size, 0, 0);
+    (void)kfree(image);
+    return result == 0 ? 0 : -8; /* -ENOEXEC */
+}
+
+static int64_t linux_sys_delete_module(uint64_t user_name, uint64_t flags) {
+    if (flags)
+        return -22; /* Only flags == 0 is supported. */
+    dnl_address_space_t *space =
+        process_get_address_space(process_current_pid());
+    char name[64];
+    const int copied = copy_user_path(space, user_name, name, sizeof(name));
+    if (copied)
+        return copied;
+    dnl_kmod_status_info_t status;
+    if (dnl_kmod_find(name, &status) != 0)
+        return -2; /* -ENOENT */
+    if (status.references)
+        return -16; /* -EBUSY */
+    return dnl_kmod_unload(name) == 0 ? 0 : -16;
+}
+
 int64_t dnl_x86_64_syscall_dispatch(
     const dnl_x86_64_syscall_frame_t *frame) {
     if (!frame)
         return -38; /* -ENOSYS */
 
     switch ((uint32_t)frame->rax) {
+    case DNL_LINUX_X86_64_NR_INIT_MODULE:
+        return linux_sys_init_module(frame->rdi, frame->rsi, frame->rdx);
+    case DNL_LINUX_X86_64_NR_DELETE_MODULE:
+        return linux_sys_delete_module(frame->rdi, frame->rsi);
     case DNL_LINUX_X86_64_NR_READ:
         return linux_sys_read(frame->rdi, frame->rsi, frame->rdx);
     case DNL_LINUX_X86_64_NR_OPEN:
