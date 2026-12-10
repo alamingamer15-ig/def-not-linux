@@ -633,6 +633,22 @@ int dnl_kmod_init(void) {
     return 0;
 }
 
+int dnl_kmod_self_test(void) {
+    if (!manager_ready) return -1;
+    uint32_t first = 0;
+    uintptr_t address = 0;
+    if (arena_allocate(1u, KMOD_PAGE_SIZE, &first, &address) != 0)
+        return -1;
+    volatile uint64_t *word = (volatile uint64_t *)address;
+    *word = 0x444e584d4f44554cull;
+    int result = vmm_protect_page(address,
+        DNL_VM_PRESENT | DNL_VM_EXECUTABLE);
+    if (result == 0 && *word != 0x444e584d4f44554cull)
+        result = -1;
+    arena_release(first, 1u);
+    return result;
+}
+
 int dnl_kmod_load(const void *image, size_t image_size,
                   char *loaded_name, size_t loaded_name_capacity) {
     if (!manager_ready || !image || !image_size) return -1;
