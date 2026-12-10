@@ -619,6 +619,240 @@ static void smp_scheduler_self_test(void) {
     serial_write("SMP scheduler: parallel task execution on every online CPU passed\n");
 }
 
+
+#define SMP_TLB_TEST_VA 0x0000004000000000ull
+#define SMP_TEST_TIMEOUT_TICKS 1000u
+
+static volatile uint64_t smp_tlb_ready_mask;
+static volatile uint64_t smp_tlb_done;
+static volatile uint64_t smp_tlb_release;
+static volatile uint64_t smp_tlb_errors;
+static uint64_t smp_tlb_old_value;
+static uint64_t smp_tlb_new_value;
+
+static void smp_tlb_worker(void *argument) {
+    (void)argument;
+    const uint32_t cpu = scheduler_current_cpu_id();
+    const volatile uint64_t *slot =
+        (const volatile uint64_t *)(uintptr_t)SMP_TLB_TEST_VA;
+    if (*slot != smp_tlb_old_value)
+        __atomic_add_fetch(&smp_tlb_errors, 1u, __ATOMIC_RELAXED);
+    if (cpu < DNL_MAX_CPUS)
+        __atomic_fetch_or(&smp_tlb_ready_mask, 1ull << cpu, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&smp_tlb_release, __ATOMIC_ACQUIRE))
+        __asm__ volatile("pause");
+    if (*slot != smp_tlb_new_value)
+        __atomic_add_fetch(&smp_tlb_errors, 1u, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&smp_tlb_done, 1u, __ATOMIC_RELEASE);
+}
+
+static void smp_wait_for_reap(void) {
+    const uint64_t start = pit_get_ticks();
+    while (scheduler_reaped_count() < scheduler_task_count() &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (scheduler_reaped_count() < scheduler_task_count())
+        kernel_test_halt("SMP: terminated task reclamation timed out");
+}
+
+static void smp_tlb_self_test(void) {
+    const uint64_t online = cpu_local_online_mask();
+    const uint64_t ap_mask = online & ~1ull;
+    uint32_t ap_count = 0;
+    for (uint32_t cpu = 1; cpu < DNL_MAX_CPUS; ++cpu)
+        if (ap_mask & (1ull << cpu))
+            ++ap_count;
+    if (!ap_count)
+        return;
+
+    const uint64_t old_page = pmm_alloc_page();
+    const uint64_t new_page = pmm_alloc_page();
+    if (!old_page || !new_page)
+        kernel_test_halt("SMP TLB: physical page allocation failed");
+    *(volatile uint64_t *)(uintptr_t)old_page = 0x1122334455667788ull;
+    *(volatile uint64_t *)(uintptr_t)new_page = 0x8877665544332211ull;
+    smp_tlb_old_value = 0x1122334455667788ull;
+    smp_tlb_new_value = 0x8877665544332211ull;
+    if (vmm_map_page(SMP_TLB_TEST_VA, old_page,
+                     DNL_VM_PRESENT | DNL_VM_WRITABLE) != 0)
+        kernel_test_halt("SMP TLB: initial mapping failed");
+
+    smp_tlb_ready_mask = 0;
+    smp_tlb_done = 0;
+    smp_tlb_release = 0;
+    smp_tlb_errors = 0;
+    for (uint32_t i = 0; i < ap_count; ++i)
+        if (scheduler_create_task(smp_tlb_worker, 0,
+                DNL_TASK_PRIORITY_NORMAL, ap_mask) < 0)
+            kernel_test_halt("SMP TLB: worker creation failed");
+
+    const uint64_t start = pit_get_ticks();
+    while ((__atomic_load_n(&smp_tlb_ready_mask, __ATOMIC_ACQUIRE) & ap_mask)
+               != ap_mask &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if ((__atomic_load_n(&smp_tlb_ready_mask, __ATOMIC_ACQUIRE) & ap_mask)
+            != ap_mask)
+        kernel_test_halt("SMP TLB: AP workers did not prime their TLBs");
+
+    if (vmm_unmap_page(SMP_TLB_TEST_VA) != 0 ||
+        vmm_map_page(SMP_TLB_TEST_VA, new_page,
+                     DNL_VM_PRESENT | DNL_VM_WRITABLE) != 0)
+        kernel_test_halt("SMP TLB: remote invalidation failed");
+    __atomic_store_n(&smp_tlb_release, 1u, __ATOMIC_RELEASE);
+
+    const uint64_t done_start = pit_get_ticks();
+    while (__atomic_load_n(&smp_tlb_done, __ATOMIC_ACQUIRE) < ap_count &&
+           pit_get_ticks() - done_start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (__atomic_load_n(&smp_tlb_done, __ATOMIC_ACQUIRE) != ap_count ||
+        __atomic_load_n(&smp_tlb_errors, __ATOMIC_ACQUIRE) != 0)
+        kernel_test_halt("SMP TLB: stale translation survived shootdown");
+    if (vmm_unmap_page(SMP_TLB_TEST_VA) != 0)
+        kernel_test_halt("SMP TLB: final unmap failed");
+    (void)pmm_free_page(old_page);
+    (void)pmm_free_page(new_page);
+    smp_wait_for_reap();
+    serial_write("SMP TLB shootdown: all APs invalidated stale translations\n");
+}
+
+static dnl_mutex_t smp_mutex_test_lock;
+static volatile uint64_t smp_mutex_test_counter;
+static volatile uint64_t smp_mutex_test_done;
+static void smp_mutex_test_worker(void *argument) {
+    (void)argument;
+    for (uint32_t i = 0; i < 128u; ++i) {
+        mutex_lock(&smp_mutex_test_lock);
+        ++smp_mutex_test_counter;
+        mutex_unlock(&smp_mutex_test_lock);
+    }
+    __atomic_add_fetch(&smp_mutex_test_done, 1u, __ATOMIC_RELEASE);
+}
+
+static dnl_port_t smp_port_test;
+static volatile uint32_t smp_port_test_done;
+static volatile uint32_t smp_port_test_ok;
+static void smp_port_test_receiver(void *argument) {
+    (void)argument;
+    dnl_message_t message = {0};
+    if (dnl_port_receive(&smp_port_test, &message) == 0 &&
+        message.type == 0x77u && message.length == 4u &&
+        message.data[0] == 'S' && message.data[3] == 'P')
+        __atomic_store_n(&smp_port_test_ok, 1u, __ATOMIC_RELEASE);
+    __atomic_store_n(&smp_port_test_done, 1u, __ATOMIC_RELEASE);
+}
+
+static dnl_event_t smp_event_test;
+static volatile uint32_t smp_event_test_done;
+static void smp_event_test_waiter(void *argument) {
+    (void)argument;
+    if (dnl_event_wait(&smp_event_test) == 0)
+        __atomic_store_n(&smp_event_test_done, 1u, __ATOMIC_RELEASE);
+}
+
+static dnl_timer_t smp_timer_test;
+static volatile uint32_t smp_timer_test_done;
+static void smp_timer_test_waiter(void *argument) {
+    (void)argument;
+    if (dnl_timer_wait(&smp_timer_test) == 0)
+        __atomic_store_n(&smp_timer_test_done, 1u, __ATOMIC_RELEASE);
+}
+
+static uint32_t smp_wait_queue_count(dnl_wait_queue_t *queue) {
+    const uint64_t flags = dnl_spin_lock_irqsave(&queue->lock);
+    const uint32_t count = queue->count;
+    dnl_spin_unlock_irqrestore(&queue->lock, flags);
+    return count;
+}
+
+static void smp_resource_self_test(void) {
+    const uint64_t mask = cpu_local_online_mask();
+    const uint32_t cpu_count = cpu_local_online_count();
+
+    mutex_init(&smp_mutex_test_lock);
+    smp_mutex_test_counter = 0;
+    smp_mutex_test_done = 0;
+    for (uint32_t i = 0; i < cpu_count; ++i)
+        if (scheduler_create_task(smp_mutex_test_worker, 0,
+                DNL_TASK_PRIORITY_NORMAL, mask) < 0)
+            kernel_test_halt("SMP mutex: worker creation failed");
+    uint64_t start = pit_get_ticks();
+    while (__atomic_load_n(&smp_mutex_test_done, __ATOMIC_ACQUIRE) < cpu_count &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (__atomic_load_n(&smp_mutex_test_done, __ATOMIC_ACQUIRE) != cpu_count ||
+        smp_mutex_test_counter != (uint64_t)cpu_count * 128u)
+        kernel_test_halt("SMP mutex: cross-CPU serialization failed");
+    smp_wait_for_reap();
+
+    dnl_port_init(&smp_port_test);
+    smp_port_test_done = smp_port_test_ok = 0;
+    if (scheduler_create_task(smp_port_test_receiver, 0,
+            DNL_TASK_PRIORITY_NORMAL, mask) < 0)
+        kernel_test_halt("SMP port: receiver creation failed");
+    start = pit_get_ticks();
+    while (!smp_wait_queue_count(&smp_port_test.receivers) &&
+           !__atomic_load_n(&smp_port_test_done, __ATOMIC_ACQUIRE) &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    dnl_message_t message = { .type = 0x77u, .length = 4u,
+                              .data = { 'S', 'M', 'P', 'P' } };
+    if (dnl_port_send(&smp_port_test, &message) != 0)
+        kernel_test_halt("SMP port: send/wake failed");
+    start = pit_get_ticks();
+    while (!__atomic_load_n(&smp_port_test_done, __ATOMIC_ACQUIRE) &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (!__atomic_load_n(&smp_port_test_ok, __ATOMIC_ACQUIRE))
+        kernel_test_halt("SMP port: blocked receiver did not wake");
+    dnl_object_put(&smp_port_test.object);
+    smp_wait_for_reap();
+
+    dnl_event_init(&smp_event_test, 0, 0);
+    smp_event_test_done = 0;
+    if (scheduler_create_task(smp_event_test_waiter, 0,
+            DNL_TASK_PRIORITY_NORMAL, mask) < 0)
+        kernel_test_halt("SMP event: waiter creation failed");
+    start = pit_get_ticks();
+    while (!smp_wait_queue_count(&smp_event_test.waiters) &&
+           !__atomic_load_n(&smp_event_test_done, __ATOMIC_ACQUIRE) &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (dnl_event_signal(&smp_event_test) != 0)
+        kernel_test_halt("SMP event: signal failed");
+    start = pit_get_ticks();
+    while (!__atomic_load_n(&smp_event_test_done, __ATOMIC_ACQUIRE) &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (!__atomic_load_n(&smp_event_test_done, __ATOMIC_ACQUIRE))
+        kernel_test_halt("SMP event: blocked waiter did not wake");
+    dnl_object_put(&smp_event_test.object);
+    smp_wait_for_reap();
+
+    if (dnl_timer_init(&smp_timer_test) != 0 ||
+        dnl_timer_arm(&smp_timer_test, 50u) != 0)
+        kernel_test_halt("SMP timer: initialization failed");
+    smp_timer_test_done = 0;
+    if (scheduler_create_task(smp_timer_test_waiter, 0,
+            DNL_TASK_PRIORITY_NORMAL, mask) < 0)
+        kernel_test_halt("SMP timer: waiter creation failed");
+    start = pit_get_ticks();
+    while (!smp_wait_queue_count(&smp_timer_test.waiters) &&
+           !__atomic_load_n(&smp_timer_test_done, __ATOMIC_ACQUIRE) &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    start = pit_get_ticks();
+    while (!__atomic_load_n(&smp_timer_test_done, __ATOMIC_ACQUIRE) &&
+           pit_get_ticks() - start < SMP_TEST_TIMEOUT_TICKS)
+        __asm__ volatile("hlt");
+    if (!__atomic_load_n(&smp_timer_test_done, __ATOMIC_ACQUIRE))
+        kernel_test_halt("SMP timer: blocked waiter did not wake");
+    dnl_object_put(&smp_timer_test.object);
+    smp_wait_for_reap();
+
+    serial_write("SMP resources: mutexes, blocked IPC, events and timers passed\n");
+}
+
 static _Noreturn void kernel_test_halt(const char *reason) {
     serial_write(reason);
     serial_write("\nKERNEL TEST FAILED\n");
@@ -806,6 +1040,8 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
         kernel_test_halt("Scheduler: terminated task stack leak detected");
     serial_write("Scheduler: terminated task stacks reclaimed\n");
     smp_scheduler_self_test();
+    smp_tlb_self_test();
+    smp_resource_self_test();
     __asm__ volatile("cli" ::: "memory");
     serial_write("PIT: 100 ticks reached\n");
     serial_write("Hardware IRQs: working\nMemory management: working\n");
