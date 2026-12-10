@@ -608,18 +608,14 @@ void vmm_activate_kernel(void) {
     activate_kernel_locked(cpu_local_current_id());
 }
 
-void vmm_activate_kernel(void) {
-    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
-    activate_kernel_locked(cpu_local_current_id());
-    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
-}
+
 
 void vmm_address_space_destroy(dnl_address_space_t *space) {
     if (!space)
         return;
 
     uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical) {
+    if (!__atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, flags);
         return;
     }
