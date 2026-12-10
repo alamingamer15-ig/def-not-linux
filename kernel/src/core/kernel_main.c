@@ -1331,12 +1331,20 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     }
 
     serial_init();
+    serial_write("[BOOT] serial console online\\n");
+    serial_write("[BOOT] validated BootInfo; entering x86_64 initialization\\n");
     screen_boot_message(info->framebuffer);
+    serial_write("[BOOT] framebuffer console: ");
+    serial_write(info->framebuffer ? "available\\n" : "unavailable\\n");
     linux_module_inspector_self_test();
 
+    serial_write("[MM] initializing physical memory manager\\n");
     pmm_init(info);
+    serial_write("[MM] initializing kernel heap\\n");
     heap_init();
+    serial_write("[MM] initializing virtual memory manager\\n");
     vmm_init();
+    serial_write("[MM] memory managers online\\n");
     if (pmm_free_pages() == 0)
         kernel_test_halt("PMM: no usable physical pages");
     memory_self_test();
@@ -1344,21 +1352,32 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     kernel_backend_self_test();
     device_self_test();
 
+    serial_write("[CPU] initializing BSP-local state\\n");
     /* Establish the BSP CPU-local record before selecting its private TSS. */
     if (cpu_local_init_bsp() != 0)
         kernel_test_halt("SMP: BSP CPU-local initialization failed");
 
+    serial_write("[CPU] loading GDT and TSS\\n");
     /* Load the runtime GDT/TSS before installing IST-backed exception gates. */
     gdt_init();
+    serial_write("[IRQ] installing interrupt descriptor table\\n");
     interrupts_init();
+    serial_write("[IRQ] remapping legacy PIC\\n");
     pic_init();
+    serial_write("[IRQ] probing local APIC\\n");
     const int apic_ready = lapic_init();
+    serial_write("[TIME] configuring PIT clock\\n");
     pit_init();
+    serial_write("[SMP] discovering CPUs and starting application processors\\n");
     if (smp_init((const void *)(uintptr_t)info->acpi_rsdp_address,
                  info->acpi_rsdp_size) != 0)
         kernel_test_halt("SMP: AP startup failed");
+    serial_write("[SMP] CPU discovery complete\\n");
+    serial_write("[SCHED] initializing per-CPU scheduler state\\n");
     cpu_scheduler_init(cpu_local_online_mask());
+    serial_write("[GPU] running software scheduler self-test\\n");
     gpu_scheduler_self_test();
+    serial_write("[SCHED] creating scheduler self-test tasks\\n");
     scheduler_self_test();
 
     serial_write("\ndef-not-linux\n-------------------------\n");
