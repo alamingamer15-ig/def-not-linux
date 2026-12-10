@@ -60,6 +60,9 @@ int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
         serial_text("SMP: ACPI MADT unavailable; remaining on BSP\n");
         return 0;
     }
+    serial_text("SMP: MADT parsed; enabled CPUs=");
+    serial_number(cpus.count);
+    serial_text("\n");
     const uint32_t bsp_apic = cpu_local_current_apic_id();
     uint64_t cr3;
     __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
@@ -67,6 +70,7 @@ int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
     if (!trampoline_size || trampoline_size > 0x1000u) return -1;
     copy_bytes((volatile uint8_t *)(uintptr_t)AP_TRAMPOLINE_ADDRESS,
                ap_trampoline_start, trampoline_size);
+    serial_text("SMP: AP trampoline copied to low memory\n");
     volatile ap_parameter_t *params =
         (volatile ap_parameter_t *)(uintptr_t)AP_PARAMETER_ADDRESS;
     for (uint32_t i = 0; i < DNL_MAX_CPUS; ++i)
@@ -89,14 +93,27 @@ int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
         ++launched;
     }
 
+    serial_text("SMP: APs registered=");
+    serial_number(launched);
+    serial_text("; sending INIT/SIPI\n");
     for (uint32_t id = 1; id <= launched; ++id) {
         dnl_cpu_local_t *local = cpu_local_get(id);
         if (!local || local->apic_id == 0xffffffffu) continue;
-        if (lapic_send_init(local->apic_id) != 0) continue;
+        serial_text("SMP: INIT APIC ID ");
+        serial_number(local->apic_id);
+        serial_text("\n");
+        if (lapic_send_init(local->apic_id) != 0) {
+            serial_text("SMP: INIT delivery failed\n");
+            continue;
+        }
         delay_startup();
-        if (lapic_send_startup(local->apic_id, AP_STARTUP_VECTOR) != 0) continue;
+        if (lapic_send_startup(local->apic_id, AP_STARTUP_VECTOR) != 0) {
+            serial_text("SMP: first SIPI delivery failed\n");
+            continue;
+        }
         delay_startup();
         (void)lapic_send_startup(local->apic_id, AP_STARTUP_VECTOR);
+        serial_text("SMP: SIPI sequence sent\n");
     }
 
     for (uint32_t spin = 0; spin < AP_START_TIMEOUT; ++spin) {
@@ -104,6 +121,7 @@ int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
         if (online_count >= launched + 1u) break;
         __asm__ volatile("pause");
     }
+    serial_text("SMP: AP online wait finished\n");
     serial_text("SMP: discovered ");
     serial_number(cpus.count);
     serial_text(" enabled ACPI CPUs; online ");
