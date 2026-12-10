@@ -99,6 +99,48 @@ static dnl_task_t *choose_next(uint32_t cpu) {
     return selected ? selected : &bootstrap_tasks[cpu];
 }
 
+/* Reassign READY tasks toward the least-loaded CPU allowed by affinity. */
+static void rebalance_ready_tasks(void) {
+    uint32_t load[DNL_MAX_CPUS] = {0};
+    const uint64_t online = cpu_local_online_mask();
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
+        dnl_task_t *current = current_tasks[cpu];
+        if ((online & (1ull << cpu)) && current &&
+            current != &bootstrap_tasks[cpu] &&
+            current->state == DNL_TASK_RUNNING)
+            ++load[cpu];
+    }
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
+        dnl_task_t *task = &tasks[i];
+        if (task->state == DNL_TASK_READY &&
+            task->cpu_id < DNL_MAX_CPUS)
+            ++load[task->cpu_id];
+    }
+
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
+        dnl_task_t *task = &tasks[i];
+        if (task->state != DNL_TASK_READY)
+            continue;
+        const uint64_t eligible = task->affinity & online;
+        if (!eligible)
+            continue;
+        uint32_t best = task->cpu_id;
+        if (best >= DNL_MAX_CPUS || !(eligible & (1ull << best)))
+            best = DNL_MAX_CPUS;
+        for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
+            if ((eligible & (1ull << cpu)) &&
+                (best == DNL_MAX_CPUS || load[cpu] < load[best]))
+                best = cpu;
+        }
+        if (best < DNL_MAX_CPUS && best != task->cpu_id &&
+            load[task->cpu_id] > load[best] + 1u) {
+            --load[task->cpu_id];
+            ++load[best];
+            task->cpu_id = (uint8_t)best;
+        }
+    }
+}
+
 /* The scheduler lock is held and local interrupts are disabled. */
 static void switch_from_current(uint32_t cpu, uint64_t flags) {
     dnl_task_t *previous = current_tasks[cpu];
@@ -240,6 +282,7 @@ void scheduler_tick(void) {
             task->wake_deadline = 0, task->state = DNL_TASK_READY;
     }
     reclaim_terminated_tasks();
+    rebalance_ready_tasks();
     dnl_task_t *current = current_tasks[cpu];
     if (current && current->state == DNL_TASK_RUNNING)
         current->state = DNL_TASK_READY;
