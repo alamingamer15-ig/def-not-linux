@@ -247,6 +247,24 @@ void scheduler_tick(void) {
     switch_from_current(cpu, flags);
 }
 
+int scheduler_block_current_deferred(void) {
+    const uint64_t flags = irq_save();
+    const uint32_t cpu = current_cpu();
+    lock_scheduler();
+    dnl_task_t *current = current_tasks[cpu];
+    if (!current || current == &bootstrap_tasks[cpu] ||
+        current->state != DNL_TASK_RUNNING) {
+        unlock_scheduler();
+        irq_restore(flags);
+        return -1;
+    }
+    current->state = DNL_TASK_BLOCKED;
+    current->wake_deadline = 0;
+    unlock_scheduler();
+    irq_restore(flags);
+    return 0;
+}
+
 int scheduler_block_current(void) {
     const uint64_t flags = irq_save();
     const uint32_t cpu = current_cpu();
