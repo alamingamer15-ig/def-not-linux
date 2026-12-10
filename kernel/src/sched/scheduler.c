@@ -532,7 +532,7 @@ int scheduler_set_affinity(uint64_t task_id, uint64_t affinity) {
 int scheduler_configure_task(uint64_t task_id, dnl_address_space_t *space,
                              uint64_t kernel_stack_top) {
     if (!task_id || !kernel_stack_top || (kernel_stack_top & 0x0full) ||
-        (space && !space->root_physical))
+        (space && !__atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE)))
         return -1;
     const uint64_t flags = irq_save();
     lock_scheduler();
