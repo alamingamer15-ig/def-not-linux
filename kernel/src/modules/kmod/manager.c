@@ -615,6 +615,7 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(dnl_device_unregister);
     EXPORT_KERNEL_SYMBOL(dnl_device_find_ref);
     EXPORT_KERNEL_SYMBOL(dnl_device_put);
+    EXPORT_KERNEL_SYMBOL(dnl_device_count);
     EXPORT_KERNEL_SYMBOL(dnl_block_device_init);
     EXPORT_KERNEL_SYMBOL(dnl_block_read);
     EXPORT_KERNEL_SYMBOL(dnl_block_write);
@@ -623,6 +624,8 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(kmalloc);
     EXPORT_KERNEL_SYMBOL(kcalloc);
     EXPORT_KERNEL_SYMBOL(kfree);
+    EXPORT_KERNEL_SYMBOL(dnl_kmod_get);
+    EXPORT_KERNEL_SYMBOL(dnl_kmod_put);
 #undef EXPORT_KERNEL_SYMBOL
     return 0;
 }
