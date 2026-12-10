@@ -46,6 +46,10 @@ void interrupts_init(void) {
     /* The APIC spurious vector must return without sending an EOI. */
     idt_set_gate(0xffu, (uintptr_t)isr_spurious, 0);
 
+    interrupts_load();
+}
+
+void interrupts_load(void) {
     const struct idt_pointer pointer = {
         .limit = (uint16_t)(sizeof(idt) - 1u),
         .base = (uint64_t)(uintptr_t)idt
