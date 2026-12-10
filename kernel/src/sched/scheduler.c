@@ -389,7 +389,7 @@ int scheduler_block_current(void) {
     const uint64_t flags = irq_save();
     const uint32_t cpu = current_cpu();
     lock_scheduler();
-    dnl_task_t *current = current_tasks[cpu];
+    dnl_task_t *current = __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
     if (!current || current == &bootstrap_tasks[cpu] ||
         current->state != DNL_TASK_RUNNING) {
         unlock_scheduler();
@@ -433,7 +433,7 @@ int scheduler_sleep_ticks(uint64_t ticks) {
     const uint64_t flags = irq_save();
     const uint32_t cpu = current_cpu();
     lock_scheduler();
-    dnl_task_t *current = current_tasks[cpu];
+    dnl_task_t *current = __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
     if (!current || current == &bootstrap_tasks[cpu] ||
         current->state != DNL_TASK_RUNNING) {
         unlock_scheduler();
@@ -450,9 +450,12 @@ void scheduler_yield(void) {
     const uint64_t flags = irq_save();
     const uint32_t cpu = current_cpu();
     lock_scheduler();
-    dnl_task_t *current = current_tasks[cpu];
-    if (current && current->state == DNL_TASK_RUNNING)
+    dnl_task_t *current = __atomic_load_n(&current_tasks[cpu], __ATOMIC_ACQUIRE);
+    if (current && current != &bootstrap_tasks[cpu] &&
+        current->state == DNL_TASK_RUNNING) {
         current->state = DNL_TASK_READY;
+        run_queue_enqueue(current);
+    }
     switch_from_current(cpu, flags);
 }
 
