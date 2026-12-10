@@ -795,6 +795,7 @@ static void smp_tlb_self_test(void) {
 
 #define SMP_ALLOCATOR_BATCH 8u
 static volatile uint32_t smp_allocator_arrived;
+static volatile uint32_t smp_allocator_validated;
 static volatile uint32_t smp_allocator_done;
 static volatile uint32_t smp_allocator_errors;
 static uint64_t smp_allocator_pages[DNL_MAX_CPUS][SMP_ALLOCATOR_BATCH];
@@ -868,6 +869,10 @@ static void smp_allocator_worker(void *argument) {
         }
     }
 
+    __atomic_add_fetch(&smp_allocator_validated, 1u, __ATOMIC_RELEASE);
+    while (__atomic_load_n(&smp_allocator_validated, __ATOMIC_ACQUIRE) < total)
+        __asm__ volatile("pause");
+
     for (uint32_t i = 0; i < SMP_ALLOCATOR_BATCH; ++i) {
         if (smp_allocator_pages[cpu][i] &&
             pmm_free_page(smp_allocator_pages[cpu][i]) != 0)
@@ -882,6 +887,7 @@ static void smp_memory_self_test(void) {
     const uint64_t online = cpu_local_online_mask();
     const uint32_t count = cpu_local_online_count();
     smp_allocator_arrived = 0;
+    smp_allocator_validated = 0;
     smp_allocator_done = 0;
     smp_allocator_errors = 0;
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
