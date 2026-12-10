@@ -3,6 +3,8 @@
 #include "arch/x86_64/apic.h"
 #include "sched/task.h"
 #include "cpu/local.h"
+#include "mm/vmm.h"
+#include "time/timer.h"
 
 static dnl_irq_handler_t handlers[16];
 
@@ -14,6 +16,11 @@ void irq_register_handler(uint8_t irq, dnl_irq_handler_t handler) {
 void irq_dispatch(const dnl_interrupt_frame_t *frame) {
     if (!frame)
         return;
+    if (frame->vector == 0xf0u) {
+        vmm_tlb_shootdown_ipi();
+        lapic_eoi();
+        return;
+    }
     if (frame->vector == 0xf1u) {
         lapic_eoi();
         scheduler_yield();
@@ -35,6 +42,8 @@ void irq_dispatch(const dnl_interrupt_frame_t *frame) {
     /* Acknowledge the hardware interrupt before a task context switch. */
     lapic_eoi();
 
-    if (irq == 0u)
+    if (irq == 0u) {
+        dnl_timer_tick(scheduler_ticks() + 1u);
         scheduler_tick();
+    }
 }
