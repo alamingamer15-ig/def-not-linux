@@ -10,7 +10,7 @@ ap_trampoline_start:
     movw %ax, %ds
     movw %ax, %es
     movw %ax, %ss
-    lgdtl 0x8f00
+    lgdtl 0x80f0
     movl %cr0, %eax
     orl $1, %eax
     movl %eax, %cr0
@@ -66,6 +66,10 @@ ap_trampoline_halt32:
 3:  hlt
     jmp 3b
 
+.org ap_trampoline_start + 0xF0
+ap_trampoline_gdt_ptr:
+    .word ap_trampoline_gdt_end - ap_trampoline_gdt - 1
+    .long 0x8000 + (ap_trampoline_gdt - ap_trampoline_start)
 .balign 8
 ap_trampoline_gdt:
     .quad 0
@@ -73,9 +77,4 @@ ap_trampoline_gdt:
     .quad 0x00cf92000000ffff
     .quad 0x00af9a000000ffff
 ap_trampoline_gdt_end:
-    .balign 4
-ap_trampoline_gdt_ptr:
-    .word ap_trampoline_gdt_end - ap_trampoline_gdt - 1
-    .long 0x8000 + (ap_trampoline_gdt - ap_trampoline_start)
-    .org ap_trampoline_start + 0x100
 ap_trampoline_end:
