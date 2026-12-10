@@ -263,6 +263,7 @@ static volatile uint64_t process_thread_counter_a;
 static volatile uint64_t process_thread_counter_b;
 static uint64_t process_thread_a;
 static uint64_t process_thread_b;
+static volatile uint32_t process_thread_hang_started;
 static dnl_kernel_object_t process_event_object;
 static uint32_t process_event_destroyed;
 static void process_event_destroy(dnl_kernel_object_t *object) {
@@ -285,6 +286,14 @@ static void process_thread_worker_b(void *argument) {
     }
 }
 
+static void process_thread_worker_hang(void *argument) {
+    (void)argument;
+    __atomic_store_n(&process_thread_hang_started, 1u, __ATOMIC_RELEASE);
+    for (;;)
+        __asm__ volatile("pause");
+}
+
+
 
 static void process_test_controller(void *argument) {
     const uint64_t pid = (uint64_t)(uintptr_t)argument;
@@ -306,8 +315,22 @@ static void process_test_controller(void *argument) {
         kernel_test_halt("Threads: process-owned execution/join failed");
     serial_write("Threads: two process-owned threads executed and joined\n");
     serial_write("Ring 3: user-mode execution confirmed\n");
+    process_thread_hang_started = 0;
+    uint64_t running_thread = 0;
+    if (dnl_thread_create(pid, process_thread_worker_hang, 0,
+            DNL_TASK_PRIORITY_NORMAL, &running_thread) != 0)
+        kernel_test_halt("Threads: remote termination worker creation failed");
+    const uint64_t hang_start = pit_get_ticks();
+    while (!__atomic_load_n(&process_thread_hang_started, __ATOMIC_ACQUIRE) &&
+           pit_get_ticks() - hang_start < 100u)
+        (void)scheduler_sleep_ticks(1u);
+    if (!__atomic_load_n(&process_thread_hang_started, __ATOMIC_ACQUIRE))
+        kernel_test_halt("Threads: remote worker did not start");
     if (process_terminate(pid, 42) != 0)
         kernel_test_halt("Process: termination failed");
+    if (dnl_thread_count(pid) != 0)
+        kernel_test_halt("Threads: remote running thread survived process teardown");
+    serial_write("Threads: remote running thread terminated during process teardown\n");
     if (process_event_object.references != 1u)
         kernel_test_halt("Process: handle table was not closed on exit");
     dnl_object_put(&process_event_object);
