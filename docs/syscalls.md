@@ -1,0 +1,107 @@
+# Linux x86-64 syscall inventory
+
+DNX uses Linux x86-64 syscall numbers for its userspace compatibility ABI.
+This page tracks the first 60 syscall interfaces selected for the compatibility
+target. A number in the ABI header is not proof that a handler exists.
+
+## Current count
+
+| Measure | Count |
+|---|---:|
+| Syscalls in the documented target set | **60** |
+| Implemented syscall handlers | **22** |
+| Explicitly present but unsupported (exit) | **1** |
+| Not implemented yet | **37** |
+
+Unsupported calls return -ENOSYS (-38). Do not treat a catalog entry
+as available until its status changes to implemented and its behavior is tested.
+
+## Implemented now (22)
+
+| Syscall | Number | Current behavior / limitation |
+|---|---:|---|
+| read | 0 | Reads from COM1 for fd 0 or from the process VFS descriptor table. |
+| write | 1 | Writes fd 1/2 to COM1 or writes to a VFS descriptor. |
+| open | 2 | Opens a path through the RAM VFS. |
+| close | 3 | Closes a process VFS descriptor. |
+| stat | 4 | Gets path metadata using the current RAM VFS stat layout. |
+| fstat | 5 | Gets descriptor metadata. |
+| lstat | 6 | Same as stat; no symlink support exists yet. |
+| lseek | 8 | Seeks within a VFS descriptor. |
+| sched_yield | 24 | Yields the current task to the scheduler. |
+| nanosleep | 35 | Sleeps using scheduler ticks; signal interruption and remaining-time reporting are absent. |
+| getpid | 39 | Returns the current process ID. |
+| uname | 63 | Reports the Linux 7.2 compatibility identity. |
+| mkdir | 83 | Creates a directory in the RAM VFS. |
+| rmdir | 84 | Removes a directory in the RAM VFS. |
+| creat | 85 | Creates/truncates a file through the VFS open path. |
+| unlink | 87 | Removes a file from the RAM VFS. |
+| getppid | 110 | Returns the current process's parent PID. |
+| gettid | 186 | Returns the current thread ID. |
+| getdents64 | 217 | Reads directory entries from the RAM VFS. |
+| clock_gettime | 228 | Supports CLOCK_MONOTONIC from the 100 Hz scheduler tick counter only. |
+| exit_group | 231 | Terminates the current process; cleanup/reaping follows the process lifecycle. |
+| getcpu | 309 | Returns the current logical CPU and NUMA node 0. |
+
+These are early implementations, not a claim of complete Linux ABI conformance.
+In particular, the console backend is COM1 rather than a complete TTY, and the
+VFS is RAM-only with limited descriptor semantics.
+
+## Catalogued but not implemented (38)
+
+| Syscall | Number | Status |
+|---|---:|---|
+| poll | 7 | Not implemented |
+| mmap | 9 | Not implemented |
+| mprotect | 10 | Not implemented |
+| munmap | 11 | Not implemented |
+| brk | 12 | Not implemented |
+| rt_sigaction | 13 | Not implemented |
+| rt_sigprocmask | 14 | Not implemented |
+| ioctl | 16 | Not implemented |
+| pread64 | 17 | Not implemented |
+| pwrite64 | 18 | Not implemented |
+| readv | 19 | Not implemented |
+| writev | 20 | Not implemented |
+| access | 21 | Not implemented |
+| pipe | 22 | Not implemented |
+| dup | 32 | Not implemented |
+| dup2 | 33 | Not implemented |
+| socket | 41 | Not implemented |
+| clone | 56 | Not implemented |
+| fork | 57 | Not implemented |
+| vfork | 58 | Not implemented |
+| execve | 59 | Not implemented |
+| exit | 60 | Explicit unsupported case; per-thread exit semantics are not ready. |
+| wait4 | 61 | Not implemented |
+| kill | 62 | Not implemented |
+| fcntl | 72 | Not implemented |
+| getcwd | 79 | Not implemented |
+| chdir | 80 | Not implemented |
+| rename | 82 | Not implemented |
+| readlink | 89 | Not implemented |
+| getrlimit | 97 | Not implemented |
+| getuid | 102 | Not implemented; credentials model is absent. |
+| getgid | 104 | Not implemented; credentials model is absent. |
+| geteuid | 107 | Not implemented; credentials model is absent. |
+| getegid | 108 | Not implemented; credentials model is absent. |
+| time | 201 | Not implemented |
+| futex | 202 | Not implemented |
+| set_tid_address | 218 | Not implemented |
+| openat | 257 | Not implemented |
+| newfstatat | 262 | Not implemented |
+
+## Source locations
+
+- ABI numbers: kernel/include/abi/linux_x86_64_syscalls.h
+- Dispatcher and handlers: kernel/src/modules/syscall/syscall.c
+- Architecture-specific syscall entry: kernel/src/arch/x86_64/syscall.c
+  and kernel/src/arch/x86_64/syscall_entry.S
+
+## Counting rule
+
+The headline target count is the number of distinct Linux syscall interfaces
+listed in the 60-entry catalog. The implemented count includes only calls
+whose dispatcher path invokes a real handler. Aliases such as stat and
+lstat are counted separately because Linux assigns them separate syscall
+numbers. Unsupported catalog entries do not count as implemented.
