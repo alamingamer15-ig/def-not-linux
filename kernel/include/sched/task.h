@@ -32,6 +32,9 @@ typedef struct {
     uint64_t wake_deadline;
     dnl_task_entry_t entry;
     void *argument;
+    uint32_t run_prev;
+    uint32_t run_next;
+    uint8_t queued;
 } dnl_task_t;
 
 void scheduler_init(void);
