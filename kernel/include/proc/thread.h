@@ -13,5 +13,6 @@ int dnl_thread_join(uint64_t tid, int *exit_code);
 int dnl_thread_terminate(uint64_t tid);
 void dnl_thread_terminate_process(uint64_t owner_pid);
 uint32_t dnl_thread_count(uint64_t owner_pid);
+uint64_t dnl_thread_owner_pid(uint64_t tid);
 
 #endif
