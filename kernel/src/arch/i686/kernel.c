@@ -23,13 +23,9 @@ static void serial_write(const char *s) {
         outb(COM1, (uint8_t)*s++);
     }
 }
-static void vga_write(const char *s) {
-    static uint32_t cursor;
-    while (*s && cursor < 80u * 25u) {
-        if (*s == '\n') cursor = ((cursor / 80u) + 1u) * 80u;
-        else VGA_TEXT[cursor++] = (uint16_t)(0x0F00u | (uint8_t)*s);
-        ++s;
-    }
+static void vga_clear(void) {
+    for (uint32_t i = 0; i < 80u * 25u; ++i)
+        VGA_TEXT[i] = 0x0000u; /* black background, black foreground */
 }
 __attribute__((noreturn))
 void i686_kernel_main(uint32_t magic, uint32_t multiboot_info) {
@@ -39,7 +35,6 @@ void i686_kernel_main(uint32_t magic, uint32_t multiboot_info) {
         serial_write("def-not-linux i686: invalid Multiboot2 magic\n");
         for (;;) __asm__ volatile("cli; hlt");
     }
-    vga_write("DEF-NOT-LINUX I686\nBOOTED\nSTATUS: READY\n");
     serial_write("def-not-linux\nArchitecture: i686 (32-bit)\n");
     serial_write("Bootloader: GRUB Multiboot2\n");
     serial_write("VGA text output: initialized\n");
