@@ -149,26 +149,43 @@ uint64_t pmm_alloc_page(void) {
     }
 
     uint64_t page = allocation_cursor;
-    for (uint64_t scanned = 0;
-         scanned < DNL_MAX_PHYSICAL_PAGES - 1u; ++scanned) {
+    uint64_t scanned = 0;
+    while (scanned < DNL_MAX_PHYSICAL_PAGES - 1u) {
         if (page >= DNL_MAX_PHYSICAL_PAGES)
             page = 1;
 
-        const uint8_t mask = (uint8_t)(1u << (page & 7u));
-        if ((page_bitmap[page >> 3] & mask) == 0) {
-            page_set(page, 1);
-            allocated_bitmap[page >> 3] |= mask;
-            ++allocated_pages;
+        const uint64_t byte_index = page >> 3;
+        const unsigned bit_offset = (unsigned)(page & 7u);
+        const uint8_t available = (uint8_t)(
+            (uint8_t)~page_bitmap[byte_index] &
+            (uint8_t)(0xffu << bit_offset));
 
-            allocation_cursor = page + 1u;
-            if (allocation_cursor >= DNL_MAX_PHYSICAL_PAGES)
-                allocation_cursor = 1;
-
-            pmm_unlock();
-            irq_restore(flags);
-            return page * DNL_PAGE_SIZE;
+        if (!available) {
+            const uint64_t skipped = 8u - bit_offset;
+            page += skipped;
+            scanned += skipped;
+            continue;
         }
-        ++page;
+
+        const unsigned bit = (unsigned)__builtin_ctz((unsigned)available);
+        const uint64_t candidate = (byte_index << 3) + bit;
+        if (candidate >= DNL_MAX_PHYSICAL_PAGES)
+            break;
+
+        scanned += candidate - page + 1u;
+        page = candidate;
+        const uint8_t mask = (uint8_t)(1u << bit);
+        page_set(page, 1);
+        allocated_bitmap[byte_index] |= mask;
+        ++allocated_pages;
+
+        allocation_cursor = page + 1u;
+        if (allocation_cursor >= DNL_MAX_PHYSICAL_PAGES)
+            allocation_cursor = 1;
+
+        pmm_unlock();
+        irq_restore(flags);
+        return page * DNL_PAGE_SIZE;
     }
 
     pmm_unlock();

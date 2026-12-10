@@ -1,4 +1,4 @@
-#include "arch/x86_64/smp.h"
+#include "modules/smp.h"
 #include "arch/x86_64/acpi.h"
 #include "arch/x86_64/apic.h"
 #include "arch/x86_64/gdt.h"

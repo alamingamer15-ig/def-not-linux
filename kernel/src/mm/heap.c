@@ -234,24 +234,106 @@ void *krealloc(void *pointer, size_t size) {
         payload >= heap_storage + DNL_HEAP_CAPACITY)
         return 0;
 
-    const heap_block_t *block =
-        (const heap_block_t *)(payload - sizeof(heap_block_t));
-    if (block->magic != HEAP_MAGIC ||
-        !(block->size_flags & HEAP_ALLOCATED))
+    const uint64_t overhead = sizeof(heap_block_t);
+    if ((uint64_t)size > DNL_HEAP_CAPACITY - overhead)
         return 0;
+    uint64_t needed = ((uint64_t)size + overhead + 15ull) & ~15ull;
+    if (needed < HEAP_MIN_BLOCK)
+        needed = HEAP_MIN_BLOCK;
 
-    const uint64_t old_capacity = block_size(block) - sizeof(heap_block_t);
-    if ((uint64_t)size <= old_capacity)
+    const uint64_t flags = irq_save();
+    heap_block_t *block = (heap_block_t *)(payload - overhead);
+    if (block->magic != HEAP_MAGIC ||
+        !(block->size_flags & HEAP_ALLOCATED)) {
+        irq_restore(flags);
+        return 0;
+    }
+
+    const uint64_t original_size = block_size(block);
+    const uint64_t old_capacity = original_size - overhead;
+    if (needed <= original_size) {
+        const uint64_t remainder_size = original_size - needed;
+        if (remainder_size >= HEAP_MIN_BLOCK) {
+            block->size_flags = needed | HEAP_ALLOCATED;
+            heap_block_t *remainder =
+                (heap_block_t *)((uint8_t *)block + needed);
+            remainder->size_flags = remainder_size;
+            remainder->previous_size = needed;
+            remainder->magic = HEAP_MAGIC;
+            remainder->free_previous = 0;
+            remainder->free_next = 0;
+            remainder->reserved = 0;
+            used_bytes -= remainder_size;
+            free_bytes += remainder_size;
+
+            uint8_t *heap_end = heap_storage + DNL_HEAP_CAPACITY;
+            heap_block_t *next =
+                (heap_block_t *)((uint8_t *)remainder + remainder_size);
+            if ((uint8_t *)next < heap_end &&
+                next->magic == HEAP_MAGIC &&
+                !(next->size_flags & HEAP_ALLOCATED)) {
+                bin_remove(next);
+                remainder->size_flags =
+                    block_size(remainder) + block_size(next);
+            }
+            update_next_previous_size(remainder);
+            bin_insert(remainder);
+        }
+        irq_restore(flags);
         return pointer;
+    }
+
+    uint8_t *heap_end = heap_storage + DNL_HEAP_CAPACITY;
+    heap_block_t *next =
+        (heap_block_t *)((uint8_t *)block + original_size);
+    if ((uint8_t *)next < heap_end &&
+        next->magic == HEAP_MAGIC &&
+        !(next->size_flags & HEAP_ALLOCATED)) {
+        const uint64_t next_size = block_size(next);
+        const uint64_t combined = original_size + next_size;
+        if (combined >= needed) {
+            bin_remove(next);
+            free_bytes -= next_size;
+            used_bytes += next_size;
+            block->size_flags = combined | HEAP_ALLOCATED;
+
+            const uint64_t remainder_size = combined - needed;
+            if (remainder_size >= HEAP_MIN_BLOCK) {
+                block->size_flags = needed | HEAP_ALLOCATED;
+                heap_block_t *remainder =
+                    (heap_block_t *)((uint8_t *)block + needed);
+                remainder->size_flags = remainder_size;
+                remainder->previous_size = needed;
+                remainder->magic = HEAP_MAGIC;
+                remainder->free_previous = 0;
+                remainder->free_next = 0;
+                remainder->reserved = 0;
+                free_bytes += remainder_size;
+                used_bytes -= remainder_size;
+                update_next_previous_size(remainder);
+                bin_insert(remainder);
+            } else {
+                update_next_previous_size(block);
+            }
+            irq_restore(flags);
+            return pointer;
+        }
+    }
+    irq_restore(flags);
 
     void *replacement = kmalloc(size);
     if (!replacement)
         return 0;
     uint8_t *destination = (uint8_t *)replacement;
     const uint8_t *source = (const uint8_t *)pointer;
-    for (uint64_t i = 0; i < old_capacity; ++i)
+    const uint64_t copy_size = old_capacity < (uint64_t)size
+        ? old_capacity : (uint64_t)size;
+    for (uint64_t i = 0; i < copy_size; ++i)
         destination[i] = source[i];
-    (void)kfree(pointer);
+    if (kfree(pointer) != 0) {
+        (void)kfree(replacement);
+        return 0;
+    }
     return replacement;
 }
 
