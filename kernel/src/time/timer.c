@@ -1,20 +1,93 @@
 #include "time/timer.h"
 #include "sched/task.h"
+#include "sync/spinlock.h"
+
 static dnl_timer_t *timers[DNL_TIMER_MAX];
-static uint64_t irq_save(void){uint64_t f;__asm__ volatile("pushfq; popq %0; cli":"=r"(f)::"memory");return f;}
-static void irq_restore(uint64_t f){if(f&(1ull<<9))__asm__ volatile("sti":::"memory");}
-static void timer_object_destroy(dnl_kernel_object_t *object){
- dnl_timer_t *timer=(dnl_timer_t *)object;uint64_t f=irq_save();
- for(uint32_t i=0;i<DNL_TIMER_MAX;i++)if(timers[i]==timer){timers[i]=0;break;}
- timer->armed=0;irq_restore(f);
+static dnl_spinlock_t timer_lock = DNL_SPINLOCK_INITIALIZER;
+
+static void timer_object_destroy(dnl_kernel_object_t *object) {
+    dnl_timer_t *timer = (dnl_timer_t *)object;
+    const uint64_t flags = dnl_spin_lock_irqsave(&timer_lock);
+    for (uint32_t i = 0; i < DNL_TIMER_MAX; ++i)
+        if (timers[i] == timer) {
+            timers[i] = 0;
+            break;
+        }
+    timer->armed = 0;
+    dnl_spin_unlock_irqrestore(&timer_lock, flags);
 }
-int dnl_timer_init(dnl_timer_t *t){
- if(!t)return -1;dnl_object_init(&t->object,DNL_OBJECT_TIMER,timer_object_destroy);
- t->deadline=0;t->armed=0;t->expired=0;wait_queue_init(&t->waiters);
- uint64_t f=irq_save();for(uint32_t i=0;i<DNL_TIMER_MAX;i++)if(!timers[i]){timers[i]=t;irq_restore(f);return 0;}
- irq_restore(f);return -1;
+
+int dnl_timer_init(dnl_timer_t *timer) {
+    if (!timer)
+        return -1;
+    dnl_object_init(&timer->object, DNL_OBJECT_TIMER, timer_object_destroy);
+    timer->deadline = 0;
+    timer->armed = 0;
+    timer->expired = 0;
+    wait_queue_init(&timer->waiters);
+    const uint64_t flags = dnl_spin_lock_irqsave(&timer_lock);
+    for (uint32_t i = 0; i < DNL_TIMER_MAX; ++i) {
+        if (!timers[i]) {
+            timers[i] = timer;
+            dnl_spin_unlock_irqrestore(&timer_lock, flags);
+            return 0;
+        }
+    }
+    dnl_spin_unlock_irqrestore(&timer_lock, flags);
+    return -1;
 }
-int dnl_timer_arm(dnl_timer_t *t,uint64_t delay){if(!t||!delay)return -1;uint64_t f=irq_save();t->deadline=scheduler_ticks()+delay;t->expired=0;t->armed=1;irq_restore(f);return 0;}
-int dnl_timer_cancel(dnl_timer_t *t){if(!t)return -1;uint64_t f=irq_save();t->armed=0;t->expired=0;irq_restore(f);return 0;}
-int dnl_timer_wait(dnl_timer_t *t){if(!t)return -1;for(;;){uint64_t f=irq_save();if(t->expired){irq_restore(f);return 0;}if(!t->armed){irq_restore(f);return -1;}int r=wait_queue_sleep(&t->waiters);irq_restore(f);if(r!=0)return -1;}}
-void dnl_timer_tick(uint64_t now){for(uint32_t i=0;i<DNL_TIMER_MAX;i++){dnl_timer_t *t=timers[i];if(t&&t->armed&&now>=t->deadline){t->armed=0;t->expired=1;(void)wait_queue_wake_all(&t->waiters);}}}
+
+int dnl_timer_arm(dnl_timer_t *timer, uint64_t delay_ticks) {
+    if (!timer || !delay_ticks)
+        return -1;
+    const uint64_t flags = dnl_spin_lock_irqsave(&timer_lock);
+    timer->deadline = scheduler_ticks() + delay_ticks;
+    timer->expired = 0;
+    timer->armed = 1;
+    dnl_spin_unlock_irqrestore(&timer_lock, flags);
+    return 0;
+}
+
+int dnl_timer_cancel(dnl_timer_t *timer) {
+    if (!timer)
+        return -1;
+    const uint64_t flags = dnl_spin_lock_irqsave(&timer_lock);
+    timer->armed = 0;
+    timer->expired = 0;
+    dnl_spin_unlock_irqrestore(&timer_lock, flags);
+    return 0;
+}
+
+int dnl_timer_wait(dnl_timer_t *timer) {
+    if (!timer)
+        return -1;
+    for (;;) {
+        const uint64_t flags = dnl_spin_lock_irqsave(&timer_lock);
+        if (timer->expired) {
+            dnl_spin_unlock_irqrestore(&timer_lock, flags);
+            return 0;
+        }
+        if (!timer->armed) {
+            dnl_spin_unlock_irqrestore(&timer_lock, flags);
+            return -1;
+        }
+        const int result = wait_queue_prepare_sleep(&timer->waiters);
+        dnl_spin_unlock_irqrestore(&timer_lock, flags);
+        if (result != 0)
+            return -1;
+        scheduler_yield();
+    }
+}
+
+void dnl_timer_tick(uint64_t now) {
+    const uint64_t flags = dnl_spin_lock_irqsave(&timer_lock);
+    for (uint32_t i = 0; i < DNL_TIMER_MAX; ++i) {
+        dnl_timer_t *timer = timers[i];
+        if (timer && timer->armed && now >= timer->deadline) {
+            timer->armed = 0;
+            timer->expired = 1;
+            (void)wait_queue_wake_all(&timer->waiters);
+        }
+    }
+    dnl_spin_unlock_irqrestore(&timer_lock, flags);
+}
