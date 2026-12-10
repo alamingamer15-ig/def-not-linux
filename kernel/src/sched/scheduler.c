@@ -395,34 +395,55 @@ int scheduler_set_affinity(uint64_t task_id, uint64_t affinity) {
     const uint64_t eligible = affinity & cpu_local_online_mask();
     if (!eligible)
         return -1;
-    const int target = cpu_scheduler_choose(eligible);
-    if (target < 0 || target >= (int)DNL_MAX_CPUS)
-        return -1;
 
     const uint64_t flags = irq_save();
     lock_scheduler();
-    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
-        dnl_task_t *task = &tasks[i];
-        if (task->id != task_id)
-            continue;
-        if (task->state != DNL_TASK_READY &&
-            task->state != DNL_TASK_BLOCKED) {
-            unlock_scheduler();
-            irq_restore(flags);
-            return -1;
+    dnl_task_t *target_task = 0;
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i)
+        if (tasks[i].id == task_id) {
+            target_task = &tasks[i];
+            break;
         }
-        const uint32_t old_cpu = task->cpu_id;
-        task->affinity = eligible;
-        task->cpu_id = (uint8_t)target;
+    if (!target_task ||
+        (target_task->state != DNL_TASK_READY &&
+         target_task->state != DNL_TASK_BLOCKED)) {
         unlock_scheduler();
         irq_restore(flags);
-        request_reschedule(old_cpu);
-        request_reschedule((uint32_t)target);
-        return 0;
+        return -1;
     }
+
+    uint32_t load[DNL_MAX_CPUS] = {0};
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
+        dnl_task_t *current = current_tasks[cpu];
+        if (current && current != &bootstrap_tasks[cpu] &&
+            current->state == DNL_TASK_RUNNING)
+            ++load[cpu];
+    }
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
+        dnl_task_t *task = &tasks[i];
+        if (task != target_task && task->state == DNL_TASK_READY &&
+            task->cpu_id < DNL_MAX_CPUS)
+            ++load[task->cpu_id];
+    }
+    uint32_t target = DNL_MAX_CPUS;
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        if ((eligible & (1ull << cpu)) &&
+            (target == DNL_MAX_CPUS || load[cpu] < load[target]))
+            target = cpu;
+    if (target == DNL_MAX_CPUS) {
+        unlock_scheduler();
+        irq_restore(flags);
+        return -1;
+    }
+
+    const uint32_t old_cpu = target_task->cpu_id;
+    target_task->affinity = eligible;
+    target_task->cpu_id = (uint8_t)target;
     unlock_scheduler();
     irq_restore(flags);
-    return -1;
+    request_reschedule(old_cpu);
+    request_reschedule(target);
+    return 0;
 }
 
 int scheduler_configure_task(uint64_t task_id, dnl_address_space_t *space,
