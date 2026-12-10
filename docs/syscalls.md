@@ -9,14 +9,14 @@ target. A number in the ABI header is not proof that a handler exists.
 | Measure | Count |
 |---|---:|
 | Syscalls in the documented target set | **60** |
-| Implemented syscall handlers | **26** |
+| Implemented syscall handlers | **29** |
 | Explicitly present but unsupported (exit) | **1** |
-| Not implemented yet | **33** |
+| Not implemented yet | **30** |
 
 Unsupported calls return -ENOSYS (-38). Do not treat a catalog entry
 as available until its status changes to implemented and its behavior is tested.
 
-## Implemented now (26)
+## Implemented now (29)
 
 | Syscall | Number | Current behavior / limitation |
 |---|---:|---|
@@ -26,6 +26,7 @@ as available until its status changes to implemented and its behavior is tested.
 | close | 3 | Closes a process VFS descriptor. |
 | stat | 4 | Gets path metadata using the current RAM VFS stat layout. |
 | fstat | 5 | Gets descriptor metadata. |
+| access | 21 | Supports F_OK existence checks; R_OK/W_OK/X_OK return EACCES because file permissions are not implemented. |
 | lstat | 6 | Same as stat; no symlink support exists yet. |
 | lseek | 8 | Seeks within a VFS descriptor. |
 | sched_yield | 24 | Yields the current task to the scheduler. |
@@ -42,6 +43,8 @@ as available until its status changes to implemented and its behavior is tested.
 | getgid | 104 | Returns GID 0; per-process credential changes are not implemented. |
 | geteuid | 107 | Returns effective UID 0; credential-changing syscalls are not implemented. |
 | getegid | 108 | Returns effective GID 0; credential-changing syscalls are not implemented. |
+| getrlimit | 97 | Supports RLIMIT_NOFILE with the current 32-descriptor process limit. |
+| prlimit64 | 302 | Supports read-only RLIMIT_NOFILE queries for the current process; changing limits is unsupported. |
 | getdents64 | 217 | Reads directory entries from the RAM VFS. |
 | clock_gettime | 228 | Supports CLOCK_MONOTONIC from the 100 Hz scheduler tick counter only. |
 | exit_group | 231 | Terminates the current process; cleanup/reaping follows the process lifecycle. |
@@ -51,7 +54,7 @@ These are early implementations, not a claim of complete Linux ABI conformance.
 In particular, the console backend is COM1 rather than a complete TTY, and the
 VFS is RAM-only with limited descriptor semantics.
 
-## Remaining catalog entries (34: 33 unimplemented, 1 explicitly unsupported)
+## Remaining catalog entries (31: 30 unimplemented, 1 explicitly unsupported)
 
 | Syscall | Number | Status |
 |---|---:|---|
@@ -67,7 +70,7 @@ VFS is RAM-only with limited descriptor semantics.
 | pwrite64 | 18 | Not implemented |
 | readv | 19 | Not implemented |
 | writev | 20 | Not implemented |
-| access | 21 | Not implemented |
+
 | pipe | 22 | Not implemented |
 | dup | 32 | Not implemented |
 | dup2 | 33 | Not implemented |
@@ -82,13 +85,13 @@ VFS is RAM-only with limited descriptor semantics.
 | getcwd | 79 | Not implemented |
 | chdir | 80 | Not implemented |
 | rename | 82 | Not implemented |
-| getrlimit | 97 | Not implemented |
+
 | time | 201 | Not implemented |
 | futex | 202 | Not implemented |
 | set_tid_address | 218 | Not implemented |
 | openat | 257 | Not implemented |
 | newfstatat | 262 | Not implemented |
-| prlimit64 | 302 | Not implemented |
+
 
 ## Source locations
 
