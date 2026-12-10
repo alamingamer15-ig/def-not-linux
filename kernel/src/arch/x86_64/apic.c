@@ -6,6 +6,14 @@
 #define APIC_SVR 0x0f0u
 #define APIC_TPR 0x080u
 #define APIC_EOI 0x0b0u
+#define APIC_ID 0x020u
+#define APIC_ICR_LOW 0x300u
+#define APIC_ICR_HIGH 0x310u
+#define APIC_ICR_DELIVERY_PENDING (1u << 12)
+#define APIC_ICR_INIT (5u << 8)
+#define APIC_ICR_STARTUP (6u << 8)
+#define APIC_ICR_LEVEL_ASSERT (1u << 14)
+#define APIC_ICR_TRIGGER_LEVEL (1u << 15)
 #define APIC_LVT_TIMER 0x320u
 #define APIC_LVT_THERMAL 0x330u
 #define APIC_LVT_PERF 0x340u
@@ -78,4 +86,45 @@ int lapic_is_available(void) { return available; }
 
 void lapic_eoi(void) {
     if (available) lapic_write(APIC_EOI, 0);
+}
+
+uint32_t lapic_id(void) {
+    return available ? (lapic_read(APIC_ID) >> 24) & 0xffu : 0xffffffffu;
+}
+
+static int lapic_wait_delivery(void) {
+    for (uint32_t i = 0; i < 1000000u; ++i) {
+        if (!(lapic_read(APIC_ICR_LOW) & APIC_ICR_DELIVERY_PENDING))
+            return 0;
+        __asm__ volatile("pause");
+    }
+    return -1;
+}
+
+int lapic_send_ipi(uint32_t destination, uint8_t vector) {
+    if (!available || destination > 0xffu || vector < 0x20u)
+        return -1;
+    if (lapic_wait_delivery() != 0)
+        return -1;
+    lapic_write(APIC_ICR_HIGH, destination << 24);
+    lapic_write(APIC_ICR_LOW, vector);
+    return lapic_wait_delivery();
+}
+
+int lapic_send_init(uint32_t destination) {
+    if (!available || destination > 0xffu || lapic_wait_delivery() != 0)
+        return -1;
+    lapic_write(APIC_ICR_HIGH, destination << 24);
+    lapic_write(APIC_ICR_LOW, APIC_ICR_INIT |
+                APIC_ICR_LEVEL_ASSERT | APIC_ICR_TRIGGER_LEVEL);
+    return lapic_wait_delivery();
+}
+
+int lapic_send_startup(uint32_t destination, uint8_t startup_vector) {
+    if (!available || destination > 0xffu || startup_vector == 0u ||
+        lapic_wait_delivery() != 0)
+        return -1;
+    lapic_write(APIC_ICR_HIGH, destination << 24);
+    lapic_write(APIC_ICR_LOW, APIC_ICR_STARTUP | startup_vector);
+    return lapic_wait_delivery();
 }
