@@ -807,6 +807,7 @@ static void smp_allocator_worker(void *argument) {
     if (cpu >= DNL_MAX_CPUS) {
         __atomic_add_fetch(&smp_allocator_errors, 1u, __ATOMIC_RELAXED);
         __atomic_add_fetch(&smp_allocator_arrived, 1u, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&smp_allocator_validated, 1u, __ATOMIC_RELEASE);
         __atomic_add_fetch(&smp_allocator_done, 1u, __ATOMIC_RELEASE);
         return;
     }
