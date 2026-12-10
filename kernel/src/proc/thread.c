@@ -22,13 +22,17 @@ typedef struct {
 
 static thread_record_t threads[DNL_THREAD_MAX];
 
+static volatile uint32_t thread_lock_word;
 static uint64_t irq_save(void) {
     uint64_t flags;
     __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    while (__atomic_exchange_n(&thread_lock_word, 1u, __ATOMIC_ACQUIRE))
+        __asm__ volatile("pause");
     return flags;
 }
 
 static void irq_restore(uint64_t flags) {
+    __atomic_store_n(&thread_lock_word, 0u, __ATOMIC_RELEASE);
     if (flags & (1ull << 9))
         __asm__ volatile("sti" ::: "memory");
 }
