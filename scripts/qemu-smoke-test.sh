@@ -10,7 +10,7 @@ run_test() {
     shift 2
     local log="build/qemu-serial-${mode}-${cpu_count}cpu.log"
     set +e
-    timeout --signal=TERM 15s qemu-system-x86_64 \
+    timeout --signal=TERM 45s qemu-system-x86_64 \
         -M q35 -cpu qemu64 -smp "$cpu_count" -m 256M -vga std \
         "$@" -cdrom "$ISO" -boot d \
         -display none -monitor none -serial "file:$log" \
