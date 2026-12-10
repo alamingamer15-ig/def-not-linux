@@ -9,14 +9,14 @@ target. A number in the ABI header is not proof that a handler exists.
 | Measure | Count |
 |---|---:|
 | Syscalls in the documented target set | **60** |
-| Implemented syscall handlers | **22** |
+| Implemented syscall handlers | **26** |
 | Explicitly present but unsupported (exit) | **1** |
-| Not implemented yet | **37** |
+| Not implemented yet | **33** |
 
 Unsupported calls return -ENOSYS (-38). Do not treat a catalog entry
 as available until its status changes to implemented and its behavior is tested.
 
-## Implemented now (22)
+## Implemented now (26)
 
 | Syscall | Number | Current behavior / limitation |
 |---|---:|---|
@@ -38,6 +38,10 @@ as available until its status changes to implemented and its behavior is tested.
 | unlink | 87 | Removes a file from the RAM VFS. |
 | getppid | 110 | Returns the current process's parent PID. |
 | gettid | 186 | Returns the current thread ID. |
+| getuid | 102 | Returns UID 0; all current userspace processes inherit the initial root credentials. |
+| getgid | 104 | Returns GID 0; per-process credential changes are not implemented. |
+| geteuid | 107 | Returns effective UID 0; credential-changing syscalls are not implemented. |
+| getegid | 108 | Returns effective GID 0; credential-changing syscalls are not implemented. |
 | getdents64 | 217 | Reads directory entries from the RAM VFS. |
 | clock_gettime | 228 | Supports CLOCK_MONOTONIC from the 100 Hz scheduler tick counter only. |
 | exit_group | 231 | Terminates the current process; cleanup/reaping follows the process lifecycle. |
@@ -47,7 +51,7 @@ These are early implementations, not a claim of complete Linux ABI conformance.
 In particular, the console backend is COM1 rather than a complete TTY, and the
 VFS is RAM-only with limited descriptor semantics.
 
-## Catalogued but not implemented (38)
+## Catalogued but not implemented (34)
 
 | Syscall | Number | Status |
 |---|---:|---|
@@ -79,10 +83,6 @@ VFS is RAM-only with limited descriptor semantics.
 | chdir | 80 | Not implemented |
 | rename | 82 | Not implemented |
 | getrlimit | 97 | Not implemented |
-| getuid | 102 | Not implemented; credentials model is absent. |
-| getgid | 104 | Not implemented; credentials model is absent. |
-| geteuid | 107 | Not implemented; credentials model is absent. |
-| getegid | 108 | Not implemented; credentials model is absent. |
 | time | 201 | Not implemented |
 | futex | 202 | Not implemented |
 | set_tid_address | 218 | Not implemented |
