@@ -50,6 +50,7 @@ uint64_t scheduler_task_count(void);
 uint64_t scheduler_completed_count(void);
 uint64_t scheduler_reaped_count(void);
 int scheduler_terminate_task(uint64_t task_id);
+int scheduler_set_affinity(uint64_t task_id, uint64_t affinity);
 int scheduler_configure_task(uint64_t task_id, dnl_address_space_t *space,
                              uint64_t kernel_stack_top);
 void scheduler_ap_idle(void);
