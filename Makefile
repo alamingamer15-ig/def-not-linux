@@ -47,13 +47,13 @@ $(BUILD_DIR)/i686/cpu.o: kernel/src/arch/i686/cpu.c
 	$(CC) $(I686_CFLAGS) $(CPPFLAGS) -c $< -o $@
 $(BUILD_DIR)/i686/kernel.o: kernel/src/arch/i686/kernel.c
 	@mkdir -p $(dir $@)
-	$(CC) $(I686_CFLAGS) -c $< -o $@
+	$(CC) $(I686_CFLAGS) $(CPPFLAGS) -c $< -o $@
 $(I686_KERNEL): $(BUILD_DIR)/i686/boot.o $(BUILD_DIR)/i686/cpu.o $(BUILD_DIR)/i686/kernel.o kernel/linker/i686.ld
 	$(LD) -m elf_i386 -nostdlib -static -z max-page-size=0x1000 -T kernel/linker/i686.ld --build-id=none -o $@ $(BUILD_DIR)/i686/boot.o $(BUILD_DIR)/i686/cpu.o $(BUILD_DIR)/i686/kernel.o
 	@file $@
 $(BUILD_DIR)/aarch64/boot.o: kernel/src/arch/aarch64/boot.S
 	@mkdir -p $(dir $@)
-	$(AARCH64_CC) $(AARCH64_CFLAGS) -c $< -o $@
+	$(AARCH64_CC) $(AARCH64_CFLAGS) $(CPPFLAGS) -c $< -o $@
 $(BUILD_DIR)/aarch64/cpu.o: kernel/src/arch/aarch64/cpu.c
 	@mkdir -p $(dir $@)
 	$(AARCH64_CC) $(AARCH64_CFLAGS) $(CPPFLAGS) -c $< -o $@
