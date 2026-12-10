@@ -107,3 +107,19 @@ listed in the 60-entry catalog. The implemented count includes only calls
 whose dispatcher path invokes a real handler. Aliases such as stat and
 lstat are counted separately because Linux assigns them separate syscall
 numbers. Unsupported catalog entries do not count as implemented.
+
+
+## Additional implemented module syscalls (outside the 60-entry target set)
+
+These Linux x86-64 syscall numbers are implemented separately from the original
+60-entry inventory above:
+
+| Syscall | Number | Current behavior / limitation |
+|---|---:|---|
+| init_module | 175 | Copies an ELF module image from user memory and loads it through the DNX module manager. Image size is limited to 512 KiB; non-empty module parameter strings are unsupported. |
+| delete_module | 176 | Unloads a named module when its reference count is zero. Only flags == 0 is supported. |
+| finit_module | 313 | Not implemented; filesystem-backed module loading awaits the storage and VFS work. |
+
+**Security limitation:** DNX does not yet implement Linux capabilities or a
+complete credentials model. All current userspace processes use UID/GID 0.
+Only load trusted kernel modules in controlled test environments.
