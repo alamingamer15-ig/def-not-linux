@@ -41,6 +41,43 @@ static int64_t linux_sys_write(uint64_t fd,uint64_t user,uint64_t count){if(!cou
 static int64_t linux_sys_read(uint64_t fd,uint64_t user,uint64_t count){if(!count)return 0;if(count>LINUX_MAX_RW_COUNT)count=LINUX_MAX_RW_COUNT;dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||user>UINT64_MAX-count||vmm_user_range_valid(s,user,count,1))return -14;char buf[128];uint64_t done=0;if(fd==0){while(done<count){while((syscall_inb(COM1+UART_LSR)&1u)==0)__asm__ volatile("pause");uint8_t c=syscall_inb(COM1+UART_RBR);if(c=='\r')c='\n';if(copy_to_user(s,user+done,&c,1))return done?(int64_t)done:-14;done++;if(c=='\n')break;}return (int64_t)done;}if(fd<3||fd>=32)return -9;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);int64_t r=dnl_vfs_read(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;if(copy_to_user(s,user+done,buf,(size_t)r))return done?(int64_t)done:-14;done+=(uint64_t)r;if((size_t)r<n)break;}return (int64_t)done;}
 static int64_t linux_sys_open(uint64_t up,uint32_t flags,uint32_t mode){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];int r=copy_user_path(s,up,path,sizeof(path));return r?r:dnl_vfs_open(process_current_pid(),path,flags,mode);}
 static int64_t linux_sys_stat(uint64_t up,uint64_t us){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];dnl_linux_stat_t st;int r=copy_user_path(s,up,path,sizeof(path));if(r)return r;r=dnl_vfs_stat(process_current_pid(),path,&st);if(r)return r;return copy_to_user(s,us,&st,sizeof(st))? -14:0;}
+typedef struct { uint64_t current, maximum; } linux_rlimit_t;
+#define LINUX_RLIMIT_NOFILE 7u
+#define DNL_PROCESS_FD_LIMIT 32ull
+
+static int64_t linux_sys_access(uint64_t user_path, uint64_t mode) {
+    if (mode & ~7ull) return -22;
+    dnl_address_space_t *space = process_get_address_space(process_current_pid());
+    if (!space) return -14;
+    char path[256];
+    dnl_linux_stat_t status;
+    int result = copy_user_path(space, user_path, path, sizeof(path));
+    if (result) return result;
+    result = dnl_vfs_stat(process_current_pid(), path, &status);
+    if (result) return result;
+    /* DNX has no per-file permission enforcement yet: F_OK is supported,
+       while R_OK/W_OK/X_OK cannot honestly be granted. */
+    return mode == 0 ? 0 : -13;
+}
+
+static int64_t linux_sys_getrlimit(uint64_t resource, uint64_t user_limit) {
+    if (resource != LINUX_RLIMIT_NOFILE) return -22;
+    dnl_address_space_t *space = process_get_address_space(process_current_pid());
+    if (!space) return -14;
+    const linux_rlimit_t limit = { DNL_PROCESS_FD_LIMIT, DNL_PROCESS_FD_LIMIT };
+    return copy_to_user(space, user_limit, &limit, sizeof(limit)) == 0 ? 0 : -14;
+}
+
+static int64_t linux_sys_prlimit64(uint64_t pid, uint64_t resource,
+                                   uint64_t user_new, uint64_t user_old) {
+    if (pid != 0 && pid != process_current_pid()) return -3;
+    /* Changing limits is intentionally unsupported until per-process
+       resource-limit state exists. Read-only queries share getrlimit(). */
+    if (user_new) return -1;
+    if (!user_old) return 0;
+    return linux_sys_getrlimit(resource, user_old);
+}
+
 static int64_t linux_sys_fstat(uint64_t fd,uint64_t us){dnl_address_space_t *s=process_get_address_space(process_current_pid());dnl_linux_stat_t st;if(!s)return -14;int r=dnl_vfs_fstat(process_current_pid(),(int)fd,&st);if(r)return r;return copy_to_user(s,us,&st,sizeof(st))?-14:0;}
 static int64_t linux_sys_getdents(uint64_t fd,uint64_t ub,uint64_t count){dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||count>4096||ub>UINT64_MAX-count||vmm_user_range_valid(s,ub,count,1))return -14;uint8_t buf[512];uint64_t done=0;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);int64_t r=dnl_vfs_getdents64(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;if(copy_to_user(s,ub+done,buf,(size_t)r))return done?(int64_t)done:-14;done+=(uint64_t)r;if((size_t)r<n)break;}return (int64_t)done;}
 static int64_t linux_sys_path(uint64_t up,uint32_t mode,uint32_t op){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];int r=copy_user_path(s,up,path,sizeof(path));if(r)return r;uint64_t pid=process_current_pid();if(op==0)return dnl_vfs_mkdir(pid,path,mode);if(op==1)return dnl_vfs_rmdir(pid,path);if(op==2)return dnl_vfs_unlink(pid,path);return -38;}
@@ -133,6 +170,12 @@ int64_t dnl_x86_64_syscall_dispatch(
         return linux_sys_stat(frame->rdi,frame->rsi);
     case DNL_LINUX_X86_64_NR_FSTAT:
         return linux_sys_fstat(frame->rdi,frame->rsi);
+    case DNL_LINUX_X86_64_NR_ACCESS:
+        return linux_sys_access(frame->rdi, frame->rsi);
+    case DNL_LINUX_X86_64_NR_GETRLIMIT:
+        return linux_sys_getrlimit(frame->rdi, frame->rsi);
+    case DNL_LINUX_X86_64_NR_PRLIMIT64:
+        return linux_sys_prlimit64(frame->rdi, frame->rsi, frame->rdx, frame->r10);
     case DNL_LINUX_X86_64_NR_LSEEK:
         return dnl_vfs_lseek(process_current_pid(),(int)frame->rdi,(int64_t)frame->rsi,(int)frame->rdx);
     case DNL_LINUX_X86_64_NR_MKDIR:
