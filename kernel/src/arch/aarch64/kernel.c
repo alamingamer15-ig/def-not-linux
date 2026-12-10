@@ -26,10 +26,8 @@ static void uart_write(const char *text) {
 __attribute__((noreturn))
 void arm64_kernel_main(void) {
     uart_init();
-    uart_write("def-not-linux\n");
     uart_write("Architecture: AArch64 (arm64)\n");
     uart_write("Boot: AArch64 Image entry\n");
     uart_write("UART: PL011 initialized\n");
-    uart_write("Status: READY\n");
     for (;;) __asm__ volatile("msr daifset, #0xf; wfe");
 }
