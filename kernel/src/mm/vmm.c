@@ -310,7 +310,7 @@ int vmm_address_space_create(dnl_address_space_t *space) {
     const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
     space->root_physical = 0;
     space->region_count = 0;
-    space->reserved = 0;
+    __atomic_store_n(&space->reserved, 0u, __ATOMIC_RELEASE);
     if (!root_table || !(root_table[0] & PAGE_PRESENT)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, flags);
         return -1;
@@ -345,7 +345,7 @@ int vmm_address_space_create(dnl_address_space_t *space) {
 int vmm_address_space_add_region(dnl_address_space_t *space,
                                  uint64_t start, uint64_t length,
                                  uint64_t flags) {
-    if (!space || !space->root_physical || space->reserved || !length ||
+    if (!space || !space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) || !length ||
         (start & (DNL_PAGE_SIZE - 1u)) ||
         (length & (DNL_PAGE_SIZE - 1u)) ||
         start < DNL_USER_VIRTUAL_BASE ||
@@ -355,7 +355,7 @@ int vmm_address_space_add_region(dnl_address_space_t *space,
         !(flags & DNL_VM_USER) || !(flags & DNL_VM_DEMAND_ZERO))
         return -1;
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || space->reserved) {
+    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
         return -1;
     }
@@ -383,7 +383,7 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
     const uint32_t cpu = cpu_local_current_id();
     dnl_address_space_t *active_space = cpu < DNL_MAX_CPUS
         ? __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) : 0;
-    if (!active_space || !active_space->root_physical || active_space->reserved || !from_user ||
+    if (!active_space || !active_space->root_physical || active_(__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) || !from_user ||
         !(error_code & 0x04u) || (error_code & 0x01u) ||
         (error_code & 0x08u) || address < DNL_USER_VIRTUAL_BASE ||
         address >= DNL_USER_VIRTUAL_LIMIT)
@@ -391,7 +391,7 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
     /* A page-fault gate clears IF; allow TLB IPIs while waiting for the VMM lock. */
     __asm__ volatile("sti" ::: "memory");
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!active_space->root_physical || active_space->reserved) {
+    if (!active_space->root_physical || (__atomic_load_n(&active_space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
         return -1;
     }
@@ -439,13 +439,13 @@ static int table_empty(const uint64_t *table) {
 
 int vmm_address_space_unmap_page(dnl_address_space_t *space,
                                  uint64_t virtual_address) {
-    if (!space || !space->root_physical || space->reserved ||
+    if (!space || !space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) ||
         virtual_address < DNL_USER_VIRTUAL_BASE ||
         virtual_address >= DNL_USER_VIRTUAL_LIMIT ||
         (virtual_address & 0xfffu))
         return -1;
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || space->reserved) {
+    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
         return -1;
     }
@@ -482,13 +482,13 @@ int vmm_address_space_unmap_page(dnl_address_space_t *space,
 int vmm_address_space_map_page(dnl_address_space_t *space,
                                uint64_t virtual_address,
                                uint64_t physical_address, uint64_t flags) {
-    if (!space || !space->root_physical || space->reserved ||
+    if (!space || !space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) ||
         virtual_address < DNL_USER_VIRTUAL_BASE ||
         virtual_address >= DNL_USER_VIRTUAL_LIMIT ||
         !(flags & DNL_VM_USER))
         return -1;
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || space->reserved) {
+    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
         return -1;
     }
@@ -503,7 +503,7 @@ int vmm_address_space_map_page(dnl_address_space_t *space,
 uint64_t vmm_address_space_translate(const dnl_address_space_t *space,
                                      uint64_t virtual_address) {
     const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
-    const uint64_t result = (!space || !space->root_physical || space->reserved) ? 0 :
+    const uint64_t result = (!space || !space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) ? 0 :
         translate_root((uint64_t *)(uintptr_t)space->root_physical,
                        virtual_address);
     dnl_spin_unlock_irqrestore(&vmm_lock, flags);
@@ -512,7 +512,7 @@ uint64_t vmm_address_space_translate(const dnl_address_space_t *space,
 
 int vmm_user_range_valid(const dnl_address_space_t *space,
                          uint64_t address, uint64_t length, int write) {
-    if (!space || !space->root_physical || space->reserved || !length ||
+    if (!space || !space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) || !length ||
         address < DNL_USER_VIRTUAL_BASE ||
         address >= DNL_USER_VIRTUAL_LIMIT ||
         length > UINT64_MAX - address)
@@ -521,7 +521,7 @@ int vmm_user_range_valid(const dnl_address_space_t *space,
     if (end >= DNL_USER_VIRTUAL_LIMIT || !canonical_address(end))
         return -1;
     const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || space->reserved) {
+    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, flags);
         return -1;
     }
@@ -557,7 +557,7 @@ int vmm_address_space_activate(const dnl_address_space_t *space) {
     if (!space)
         return -1;
     const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || space->reserved ||
+    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) ||
         (space->root_physical & (DNL_PAGE_SIZE - 1u))) {
         dnl_spin_unlock_irqrestore(&vmm_lock, flags);
         return -1;
@@ -620,7 +620,7 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
     }
 
     flags = dnl_spin_lock_irqsave(&vmm_lock);
-    /* Activation is blocked by reserved; recheck before freeing page tables. */
+    /* Activation is blocked by the destroy bit; all references must drain. */
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
         if (__atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) == space) {
             dnl_spin_unlock_irqrestore(&vmm_lock, flags);
@@ -660,6 +660,6 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
     (void)pmm_free_page(space->root_physical);
     space->root_physical = 0;
     space->region_count = 0;
-    space->reserved = 0;
+    __atomic_store_n(&space->reserved, 0u, __ATOMIC_RELEASE);
     dnl_spin_unlock_irqrestore(&vmm_lock, flags);
 }
