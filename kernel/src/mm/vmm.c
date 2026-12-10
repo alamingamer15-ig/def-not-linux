@@ -355,6 +355,10 @@ int vmm_address_space_add_region(dnl_address_space_t *space,
         !(flags & DNL_VM_USER) || !(flags & DNL_VM_DEMAND_ZERO))
         return -1;
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
+    if (!space->root_physical || space->reserved) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return -1;
+    }
     if (space->region_count >= DNL_VM_MAX_REGIONS) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
         return -1;
@@ -387,6 +391,10 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
     /* A page-fault gate clears IF; allow TLB IPIs while waiting for the VMM lock. */
     __asm__ volatile("sti" ::: "memory");
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
+    if (!active_space->root_physical || active_space->reserved) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return -1;
+    }
     const dnl_vm_region_t *region = 0;
     for (uint32_t i = 0; i < active_space->region_count; ++i) {
         const dnl_vm_region_t *candidate = &active_space->regions[i];
@@ -437,6 +445,10 @@ int vmm_address_space_unmap_page(dnl_address_space_t *space,
         (virtual_address & 0xfffu))
         return -1;
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
+    if (!space->root_physical || space->reserved) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return -1;
+    }
     uint64_t *root = (uint64_t *)(uintptr_t)space->root_physical;
     page_walk_t walk;
     if (walk_page(root, virtual_address, 0, &walk) != 0 ||
@@ -476,6 +488,10 @@ int vmm_address_space_map_page(dnl_address_space_t *space,
         !(flags & DNL_VM_USER))
         return -1;
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
+    if (!space->root_physical || space->reserved) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return -1;
+    }
     uint64_t *root = (uint64_t *)(uintptr_t)space->root_physical;
     const int result = map_page_root(root, space->root_physical,
                                      virtual_address, physical_address,
@@ -505,6 +521,10 @@ int vmm_user_range_valid(const dnl_address_space_t *space,
     if (end >= DNL_USER_VIRTUAL_LIMIT || !canonical_address(end))
         return -1;
     const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
+    if (!space->root_physical || space->reserved) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, flags);
+        return -1;
+    }
     uint64_t current = address & ~0xfffull;
     const uint64_t last = end & ~0xfffull;
     uint64_t *root = (uint64_t *)(uintptr_t)space->root_physical;
