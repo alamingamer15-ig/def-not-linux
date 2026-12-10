@@ -168,7 +168,7 @@ static void screen_console_scroll(void) {
         for (uint32_t x = 0; x < fb->width; ++x) dst[x] = src[x];
     }
     for (uint32_t y = fb->height - console_line_height; y < fb->height; ++y)
-        for (uint32_t x = 0; x < fb->width; ++x) pixel(fb, x, y, 0x00101828);
+        for (uint32_t x = 0; x < fb->width; ++x) pixel(fb, x, y, 0x00000000);
     console_y = fb->height - console_line_height;
 }
 
@@ -198,7 +198,7 @@ static void screen_boot_message(const dnl_framebuffer_t *fb) {
     if (!fb || fb->type != 1 || fb->bits_per_pixel != 32 || !fb->address) return;
     for (uint32_t y = 0; y < fb->height; ++y)
         for (uint32_t x = 0; x < fb->width; ++x)
-            pixel(fb, x, y, 0x00101828);
+            pixel(fb, x, y, 0x00000000);
     const uint32_t scale = fb->width >= 640 ? 3 : 2;
     draw_text(fb, 32, 32, "DEF-NOT-LINUX", 0x00ffffff, scale);
     draw_text(fb, 32, 32 + 12 * scale, "BOOTED", 0x0000ff80, scale);
