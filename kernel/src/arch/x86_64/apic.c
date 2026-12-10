@@ -23,7 +23,7 @@
 #define APIC_SPURIOUS_VECTOR 0xffu
 
 static volatile uint32_t *lapic;
-static int available;
+static volatile uint32_t available;
 static dnl_spinlock_t icr_lock = DNL_SPINLOCK_INITIALIZER;
 
 static inline void cpuid(uint32_t leaf, uint32_t subleaf,
@@ -46,11 +46,13 @@ static inline void wrmsr(uint32_t msr, uint64_t value) {
 }
 
 static inline uint32_t lapic_read(uint32_t offset) {
-    return lapic[offset / 4u];
+    volatile uint32_t *base = __atomic_load_n(&lapic, __ATOMIC_ACQUIRE);
+    return base[offset / 4u];
 }
 
 static inline void lapic_write(uint32_t offset, uint32_t value) {
-    lapic[offset / 4u] = value;
+    volatile uint32_t *base = __atomic_load_n(&lapic, __ATOMIC_ACQUIRE);
+    base[offset / 4u] = value;
     (void)lapic_read(APIC_TPR);
 }
 
@@ -68,7 +70,8 @@ int lapic_init(void) {
     /* The bootstrap page tables identity-map the first 4 GiB. */
     if (physical >= 0x100000000ull) return 0;
 
-    lapic = (volatile uint32_t *)(uintptr_t)physical;
+    __atomic_store_n(&lapic, (volatile uint32_t *)(uintptr_t)physical,
+                     __ATOMIC_RELEASE);
     lapic_write(APIC_TPR, 0);
     lapic_write(APIC_LVT_TIMER, APIC_LVT_MASKED);
     lapic_write(APIC_LVT_THERMAL, APIC_LVT_MASKED);
@@ -80,18 +83,20 @@ int lapic_init(void) {
      * LINT0 may carry ExtINT; masking it would silently stop legacy IRQs.
      */
     lapic_write(APIC_SVR, (1u << 8) | APIC_SPURIOUS_VECTOR);
-    available = 1;
+    __atomic_store_n(&available, 1u, __ATOMIC_RELEASE);
     return 1;
 }
 
-int lapic_is_available(void) { return available; }
+int lapic_is_available(void) {
+    return __atomic_load_n(&available, __ATOMIC_ACQUIRE) != 0;
+}
 
 void lapic_eoi(void) {
-    if (available) lapic_write(APIC_EOI, 0);
+    if (lapic_is_available()) lapic_write(APIC_EOI, 0);
 }
 
 uint32_t lapic_id(void) {
-    return available ? (lapic_read(APIC_ID) >> 24) & 0xffu : 0xffffffffu;
+    return lapic_is_available() ? (lapic_read(APIC_ID) >> 24) & 0xffu : 0xffffffffu;
 }
 
 static int lapic_wait_delivery(void) {
@@ -104,7 +109,7 @@ static int lapic_wait_delivery(void) {
 }
 
 int lapic_send_ipi(uint32_t destination, uint8_t vector) {
-    if (!available || destination > 0xffu || vector < 0x20u)
+    if (!lapic_is_available() || destination > 0xffu || vector < 0x20u)
         return -1;
     const uint64_t flags = dnl_spin_lock_irqsave(&icr_lock);
     int result = -1;
@@ -118,7 +123,7 @@ int lapic_send_ipi(uint32_t destination, uint8_t vector) {
 }
 
 int lapic_send_init(uint32_t destination) {
-    if (!available || destination > 0xffu)
+    if (!lapic_is_available() || destination > 0xffu)
         return -1;
     const uint64_t flags = dnl_spin_lock_irqsave(&icr_lock);
     int result = -1;
@@ -137,7 +142,7 @@ int lapic_send_init(uint32_t destination) {
 }
 
 int lapic_send_startup(uint32_t destination, uint8_t startup_vector) {
-    if (!available || destination > 0xffu || startup_vector == 0u)
+    if (!lapic_is_available() || destination > 0xffu || startup_vector == 0u)
         return -1;
     const uint64_t flags = dnl_spin_lock_irqsave(&icr_lock);
     int result = -1;
