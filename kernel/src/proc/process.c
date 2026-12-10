@@ -447,6 +447,7 @@ _Noreturn void process_exit_current(int status) {
     irq_restore(flags);
 
     scheduler_exit_current();
+    __builtin_unreachable();
 }
 
 int process_terminate(uint64_t pid, int exit_status) {
