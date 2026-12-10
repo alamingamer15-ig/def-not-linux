@@ -106,7 +106,28 @@ uint64_t process_current_pid(void) {
         }
     }
     irq_restore(flags);
-    return pid;
+    if (pid == DNL_PROCESS_KERNEL_PID)
+        pid = dnl_thread_owner_pid(task_id);
+    return pid ? pid : DNL_PROCESS_KERNEL_PID;
+}
+
+uint64_t process_current_tid(void) {
+    const uint64_t task_id = scheduler_current_id();
+    if (!task_id) return DNL_PROCESS_KERNEL_PID;
+    const uint64_t pid = process_current_pid();
+    const uint64_t flags = irq_save();
+    process_t *process = find_process(pid);
+    const int is_leader = process && process->task_id == task_id;
+    irq_restore(flags);
+    return is_leader ? pid : task_id;
+}
+
+uint64_t process_get_parent_pid(uint64_t pid) {
+    const uint64_t flags = irq_save();
+    process_t *process = find_process(pid);
+    const uint64_t parent = process ? process->parent_pid : 0;
+    irq_restore(flags);
+    return parent;
 }
 
 int process_init(void) {
