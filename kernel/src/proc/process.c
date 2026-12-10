@@ -14,7 +14,8 @@
 typedef enum {
     PROCESS_FREE = 0,
     PROCESS_RUNNING,
-    PROCESS_EXITED
+    PROCESS_EXITED,
+    PROCESS_REAPING
 } process_state_t;
 
 typedef struct {
