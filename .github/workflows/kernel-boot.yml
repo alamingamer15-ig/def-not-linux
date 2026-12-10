@@ -68,8 +68,12 @@ jobs:
             build/def-not-linux-i686.iso
             build/kernel-aarch64.elf
             build/kernel-aarch64.img
-            build/qemu-serial-bios.log
-            build/qemu-serial-uefi.log
+            build/qemu-serial-bios-2cpu.log
+            build/qemu-serial-bios-4cpu.log
+            build/qemu-serial-bios-8cpu.log
+            build/qemu-serial-uefi-2cpu.log
+            build/qemu-serial-uefi-4cpu.log
+            build/qemu-serial-uefi-8cpu.log
             build/qemu-serial-i686.log
             build/qemu-serial-aarch64.log
           if-no-files-found: warn
