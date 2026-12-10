@@ -1348,7 +1348,9 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("[MM] memory managers online\n");
     if (dnl_kmod_init() != 0)
         kernel_test_halt("KMOD: module manager initialization failed");
-    serial_write("[KMOD] x86_64 module manager online; exported DNX ABI symbols registered\n");
+    if (dnl_kmod_self_test() != 0)
+        kernel_test_halt("KMOD: module arena remap/protection self-test failed");
+    serial_write("[KMOD] module manager, arena remapping and W^X self-test passed\n");
     if (pmm_free_pages() == 0)
         kernel_test_halt("PMM: no usable physical pages");
     memory_self_test();
