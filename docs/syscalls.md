@@ -89,6 +89,7 @@ VFS is RAM-only with limited descriptor semantics.
 | set_tid_address | 218 | Not implemented |
 | openat | 257 | Not implemented |
 | newfstatat | 262 | Not implemented |
+| prlimit64 | 302 | Not implemented |
 
 ## Source locations
 
