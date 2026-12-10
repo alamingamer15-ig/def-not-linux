@@ -84,8 +84,10 @@ int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
         uint32_t logical_id = 0;
         uint8_t *stack = ap_stacks[launched];
         const uint64_t stack_top = (uint64_t)(uintptr_t)(stack + AP_STACK_SIZE);
-        if (cpu_local_register_ap(apic_id, stack_top, &logical_id) != 0)
+        if (cpu_local_register_ap(apic_id, stack_top, &logical_id) != 0) {
+            ++startup_failures;
             continue;
+        }
         params[logical_id].apic_id = apic_id;
         params[logical_id].logical_id = logical_id;
         params[logical_id].stack_top = stack_top;
