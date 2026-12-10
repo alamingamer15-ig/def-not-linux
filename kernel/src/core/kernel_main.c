@@ -15,6 +15,7 @@
 #include "mm/uaccess.h"
 #include "sched/task.h"
 #include "cpu/scheduler.h"
+#include "cpu/local.h"
 #include "gpu/scheduler.h"
 #include "sync/wait_queue.h"
 #include "sync/mutex.h"
@@ -701,13 +702,17 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     kernel_backend_self_test();
     device_self_test();
 
+    /* Establish the BSP CPU-local record before selecting its private TSS. */
+    if (cpu_local_init_bsp() != 0)
+        kernel_test_halt("SMP: BSP CPU-local initialization failed");
+
     /* Load the runtime GDT/TSS before installing IST-backed exception gates. */
     gdt_init();
     interrupts_init();
     pic_init();
     const int apic_ready = lapic_init();
     pit_init();
-    cpu_scheduler_init(1ull);
+    cpu_scheduler_init(cpu_local_online_mask());
     gpu_scheduler_self_test();
     scheduler_self_test();
 
@@ -726,7 +731,11 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("Local APIC: ");
     serial_write(apic_ready ? "enabled (legacy PIC retained)" : "unavailable");
     serial_write("\nPIT: configured for 100 Hz\n");
-    serial_write("CPU scheduler: initialized (1 online CPU)\n");
+    serial_write("CPU topology: BSP APIC ID ");
+    serial_u64(cpu_local_current_apic_id());
+    serial_write("; online CPUs: ");
+    serial_u64(cpu_local_online_count());
+    serial_write("\nCPU scheduler: initialized\n");
     serial_write("GPU scheduler: software job queue initialized\n");
     serial_write("Task scheduler: preemptive priority-aware round-robin initialized\n");
     serial_write("BootInfo: valid\nKernel: initialized\nWaiting for scheduler tests...\n");
