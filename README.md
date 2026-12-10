@@ -16,6 +16,11 @@ automatically interchangeable: any future reuse or port must preserve its
 original copyright and license notices and comply with the applicable license.
 This project does not claim that Linux drivers are currently supported.
 
+The long-term reliability goal is fault containment: a failed driver or
+userspace component should not automatically take down the kernel. That
+requires isolation boundaries and recovery paths; it is not a guarantee against
+kernel bugs, compromised kernel code, or hardware failure.
+
 ## Current direction
 
 - Architectures: x86_64, i686 (32-bit x86), and AArch64 (arm64). No ARMv7 target.
@@ -23,6 +28,7 @@ This project does not claim that Linux drivers are currently supported.
 - Kernel design: modular monolithic.
 - Compatibility goal: Linux userspace first, with Linux driver compatibility treated as a separate and substantially larger project.
 - Boot: GRUB 2 with Multiboot2 for x86_64 and i686; native AArch64 Image-header entry for AArch64.
+- Recovery direction: Kernel Recovery System (KRS), a planned fault-containment and userspace-recovery subsystem. KRS is not implemented yet.
 
 ## Kernel implementation status
 
@@ -33,20 +39,49 @@ kernel foundations beyond the initial boot path:
   Ring 3 entry. QEMU smoke tests confirm execution of code at CPL 3.
 - **Memory management:** physical and virtual memory foundations, per-process
   address spaces, demand-zero page-fault handling, and NX protection for user
-  data/stack mappings when supported by the CPU.
+  data/stack mappings when supported by the CPU. The physical allocator and
+  kernel heap are still early implementations, not production-grade allocators.
 - **Task scheduling:** preemptive priority-based scheduling, context switching,
-  task blocking/wakeup, mutexes, and wait queues.
+  task blocking/wakeup, mutexes, and wait queues. Threads can be created and
+  managed within a process.
 - **Process management:** process creation, parent/child relationships,
-  termination, waiting, and reaping. A freestanding C++23 ELF64 loader now
-  validates static x86_64
-  executables, maps `PT_LOAD` segments, zero-fills BSS, enforces W^X, and
-  builds an initial user stack.
+  termination, waiting, and reaping. A freestanding C++23 ELF64 loader validates
+  static x86_64 executables, maps `PT_LOAD` segments, zero-fills BSS, enforces
+  W^X, and builds an initial user stack.
 - **User-memory boundary:** checked user-range validation and
   `copy_from_user` / `copy_to_user` operations, with QEMU smoke-test coverage.
-- **Device management:** a bounded device registry with unique names, generated IDs, device classes, driver operation tables, reference-safe lookup, and unregister lifecycle.\n- **Process resources:** each process owns a generation-tagged handle table; process termination closes handles and terminates owned threads before releasing its address space.\n- **Backend primitives:** bounded IPC ports (16 fixed-size messages, 64-byte payloads), manual/auto-reset event objects, PIT-driven timer objects with wait/cancel and registry cleanup, IRQ-save spinlocks, and reader/writer locks. IPC receive and event/timer waits use the existing scheduler wait queues. These are initial single-core primitives; SMP-safe wait-queue/object lifetime integration and process-owned handle tables remain future work.
-- **Kernel objects and resources:** an initial typed kernel-object reference model and generation-tagged handle tables are present. Handles carry rights, lookups acquire references, duplication can only reduce rights, stale handles are rejected, and closing a table releases its owned references. The current handle table is a standalone backend primitive; it is not yet attached to process structures or exposed to userspace.
-- **Kernel heap:** an initial kernel heap allocator is present; it is not yet a
-  dynamically expanding, production-grade allocator.
+- **Device management:** a bounded device registry with unique names, generated
+  IDs, device classes, driver operation tables, reference-safe lookup, and
+  unregister lifecycle. This is registry infrastructure, not a broad driver
+  framework or driver isolation system.
+- **Kernel objects and IPC:** initial typed kernel objects, reference counting,
+  generation-tagged handle tables, bounded IPC ports, event objects, timers,
+  spinlocks, and reader/writer locks. These are foundational primitives; their
+  complete SMP-safe integration and userspace-facing APIs remain unfinished.
+- **Memory allocator improvements:** byte-oriented physical-page bitmap scanning
+  and in-place kernel-heap shrinking/growth are implemented, with a heap resize
+  self-test.
+
+### SMP status
+
+An initial x86_64 SMP bring-up foundation is present:
+
+- CPU-local state and per-CPU GDT/TSS setup.
+- ACPI MADT CPU discovery.
+- Local APIC initialization and INIT/SIPI application-processor startup.
+- AP startup trampoline and per-AP kernel stacks.
+- A separate SMP module at `kernel/src/modules/smp/`, exposed through
+  `kernel/include/modules/smp.h`.
+- Reschedule IPI handling and an atomic CPU-placement helper that considers
+  online CPUs and affinity masks.
+
+This is **SMP bring-up, not a finished multicore scheduler**. Application
+processors can be brought online and enter the AP idle path, but the project
+still needs per-CPU run queues, actual task dispatch across CPUs, load balancing,
+work stealing, safe task migration, and broader locking/lifetime audits.
+TLB shootdowns and concurrent memory-management paths also need further work.
+The current local-APIC implementation uses xAPIC and does not support x2APIC.
+SMP is currently an x86_64 feature; i686 and AArch64 are not yet SMP-equivalent.
 
 ### Ring 3 is not the same as userspace
 
@@ -55,12 +90,37 @@ Ring 3 and run a test program, but that does **not** mean a complete userspace
 environment exists. The syscall interface, VFS, file descriptors, standard
 runtime/libraries, and user-space shell are not implemented yet. The ELF loader
 currently supports static x86_64 `ET_EXEC` images only; dynamic linking,
-relocations, interpreters, and argument/environment vectors remain future work.
+relocations, interpreters, and complete argument/environment setup remain
+future work.
 
 The current implementation is still early OS development, not a Linux-equivalent
-kernel. In particular, SMP support, robust TLB shootdowns, a scalable physical
-memory allocator, full device-driver infrastructure, and broad architecture
-feature parity remain future work.
+kernel. Full SMP scheduling, robust TLB shootdowns, a scalable physical-memory
+allocator, dynamically expanding kernel heap, complete device-driver
+infrastructure, syscall/VFS/userspace support, and broad architecture feature
+parity remain future work.
+
+## Kernel Recovery System (KRS) — planned
+
+The design goal is to keep recoverable failures in userspace or drivers from
+forcing a whole-system shutdown:
+
+1. Detect and contain a failed process or service.
+2. Restart the affected component, or rebuild userspace from a known-good
+   root filesystem / initramfs image when a wider recovery is needed.
+3. Preserve recovery metadata such as executable paths, arguments, environment,
+   service dependencies, mount configuration, and persistent-data locations.
+4. Keep the recovery coordinator and its required resources independent of the
+   userspace being recovered.
+
+A snapshot should not rely only on raw virtual or physical addresses: those
+addresses may no longer be valid after teardown or reload. Recovery should
+reconstruct processes from validated metadata and trusted filesystem contents.
+
+KRS is a planned design, not an implemented feature. It cannot promise recovery
+from arbitrary kernel memory corruption, kernel compromise, faulty hardware, or
+a failure that makes kernel state untrustworthy. In those cases, stopping safely
+or rebooting is preferable to continuing with corrupted state. Driver isolation
+is also a future requirement; the current device registry does not provide it.
 
 ## Architecture bring-up
 
@@ -92,19 +152,23 @@ Image is written to build/kernel-aarch64.img.
 GitHub Actions builds all three architecture targets, verifies ELF/Image headers,
 boots x86_64 BIOS+UEFI, i686 BIOS, and AArch64 virt in QEMU, and checks each
 target's expected serial boot marker. The x86_64 QEMU smoke tests also check
-the demand-zero page-fault path, Ring 3 execution through a loaded ELF64 image,
-ELF header validation, `PT_LOAD` mapping, BSS zeroing, W^X rejection, process
-wait/reaping, and validated user-memory copies. Successful runs upload kernel outputs and serial
-logs as an artifact.
+memory-management paths, Ring 3 execution through a loaded ELF64 image,
+ELF header validation, `PT_LOAD` mapping, BSS zeroing, W^X rejection,
+process wait/reaping, validated user-memory copies, SMP startup configurations,
+and kernel-heap resizing. Successful runs upload kernel outputs and serial
+logs as an artifact. Passing CI is useful bring-up evidence, not a substitute
+for extended multicore stress tests or real-hardware validation.
 
 See docs/boot-contract.md for the boot boundary and initialization contract.
 
+## Copyright
 
-## Copyright:
 LK = Linux Kernel
-Linux kernel drivers: Copyright (C) 1991-2026 LK driver vendors, Linus Tourvalds and companies as used in drivers
-This kernel: Copyright (C) 2026 Alamin (alamingamer15-ig).
 
+Linux kernel drivers: retain their original copyright and license notices when
+reused or ported; applicable licenses govern their redistribution.
+
+This kernel: Copyright (C) 2026 Alamin (alamingamer15-ig).
 
 Also I like Linux :heart:
 
