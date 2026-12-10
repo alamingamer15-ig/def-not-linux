@@ -225,57 +225,61 @@ static int arena_allocate(uint32_t pages, uint64_t alignment,
         (alignment & (alignment - 1u)))
         return -1;
     uint64_t arena_flags = lock_arena();
+    uint32_t first_found = DNL_KMOD_ARENA_PAGES;
+    uintptr_t address_found = 0;
     for (uint32_t first = 0; first <= DNL_KMOD_ARENA_PAGES - pages; ++first) {
         uintptr_t address = (uintptr_t)(KMOD_ARENA_BASE +
             (uint64_t)first * KMOD_PAGE_SIZE);
         if (address & (alignment - 1u)) continue;
         uint32_t n = 0;
         while (n < pages && !arena_used[first + n]) ++n;
-        if (n != pages) { first += n; continue; }
-        for (uint32_t i = 0; i < pages; ++i) {
-            uint64_t physical = pmm_alloc_page();
-            if (!physical) {
-                for (uint32_t j = 0; j < i; ++j) {
-                    (void)vmm_unmap_page(address + (uint64_t)j * KMOD_PAGE_SIZE);
-                    (void)pmm_free_page(arena_physical[first + j]);
-                    arena_physical[first + j] = 0;
-                    arena_used[first + j] = 0;
-                }
-                unlock_arena(arena_flags);
-                return -1;
-            }
-            arena_used[first + i] = 1;
-            arena_physical[first + i] = physical;
-            if (vmm_map_page(address + (uint64_t)i * KMOD_PAGE_SIZE,
-                             physical, DNL_VM_PRESENT | DNL_VM_WRITABLE) != 0) {
-                (void)pmm_free_page(physical);
-                arena_physical[first + i] = 0;
-                arena_used[first + i] = 0;
-                for (uint32_t j = 0; j < i; ++j) {
-                    (void)vmm_unmap_page(address + (uint64_t)j * KMOD_PAGE_SIZE);
-                    (void)pmm_free_page(arena_physical[first + j]);
-                    arena_physical[first + j] = 0;
-                    arena_used[first + j] = 0;
-                }
-                unlock_arena(arena_flags);
-                return -1;
-            }
-            zero_bytes((void *)(address + (uint64_t)i * KMOD_PAGE_SIZE),
-                       KMOD_PAGE_SIZE);
+        if (n == pages) {
+            first_found = first;
+            address_found = address;
+            for (uint32_t i = 0; i < pages; ++i)
+                arena_used[first + i] = 1u;
+            break;
         }
-        *first_out = first;
-        *address_out = address;
-        unlock_arena(arena_flags);
-        return 0;
+        first += n;
     }
     unlock_arena(arena_flags);
-    return -1;
+    if (first_found == DNL_KMOD_ARENA_PAGES)
+        return -1;
+
+    uint32_t mapped = 0;
+    for (; mapped < pages; ++mapped) {
+        uint64_t physical = pmm_alloc_page();
+        if (!physical) break;
+        arena_physical[first_found + mapped] = physical;
+        if (vmm_map_page(address_found + (uint64_t)mapped * KMOD_PAGE_SIZE,
+                         physical, DNL_VM_PRESENT | DNL_VM_WRITABLE) != 0) {
+            (void)pmm_free_page(physical);
+            arena_physical[first_found + mapped] = 0;
+            break;
+        }
+        zero_bytes((void *)(address_found + (uint64_t)mapped * KMOD_PAGE_SIZE),
+                   KMOD_PAGE_SIZE);
+    }
+    if (mapped != pages) {
+        for (uint32_t i = 0; i < mapped; ++i) {
+            (void)vmm_unmap_page(address_found + (uint64_t)i * KMOD_PAGE_SIZE);
+            (void)pmm_free_page(arena_physical[first_found + i]);
+            arena_physical[first_found + i] = 0;
+        }
+        arena_flags = lock_arena();
+        for (uint32_t i = 0; i < pages; ++i)
+            arena_used[first_found + i] = 0;
+        unlock_arena(arena_flags);
+        return -1;
+    }
+    *first_out = first_found;
+    *address_out = address_found;
+    return 0;
 }
 static void arena_release(uint32_t first, uint32_t pages) {
     if (first >= DNL_KMOD_ARENA_PAGES ||
         pages > DNL_KMOD_ARENA_PAGES - first)
         return;
-    uint64_t arena_flags = lock_arena();
     for (uint32_t i = 0; i < pages; ++i) {
         uint32_t slot = first + i;
         uintptr_t address = (uintptr_t)(KMOD_ARENA_BASE +
@@ -285,9 +289,11 @@ static void arena_release(uint32_t first, uint32_t pages) {
             (void)vmm_unmap_page(address);
             if (physical) (void)pmm_free_page(physical);
             arena_physical[slot] = 0;
-            arena_used[slot] = 0;
         }
     }
+    uint64_t arena_flags = lock_arena();
+    for (uint32_t i = 0; i < pages; ++i)
+        arena_used[first + i] = 0;
     unlock_arena(arena_flags);
 }
 static void module_memory_release(module_t *module) {
