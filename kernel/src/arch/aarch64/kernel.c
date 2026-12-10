@@ -27,8 +27,12 @@ static void uart_write(const char *text) {
 __attribute__((noreturn))
 void arm64_kernel_main(void) {
     uart_init();
+    uart_write("[BOOT] PL011 serial console online\n");
+    uart_write("[BOOT] entered kernel through AArch64 Image entry\n");
     uart_write("Architecture: AArch64 (arm64)\n");
     uart_write("Boot: AArch64 Image entry\n");
-    uart_write("UART: PL011 initialized\n");
+    uart_write("[CONSOLE] UART: PL011 initialized\n");
+    uart_write("[BOOT] minimal AArch64 platform initialization complete\n");
+    uart_write("[INFO] memory management, interrupts and scheduler are not yet ported\n");
     dnl_cpu_halt();
 }
