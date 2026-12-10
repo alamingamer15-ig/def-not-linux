@@ -78,7 +78,7 @@ static void reclaim_terminated_tasks(void) {
         task->affinity = 0;
         task->cpu_id = 0;
         task->state = DNL_TASK_UNUSED;
-        ++reaped_count;
+        __atomic_add_fetch(&reaped_count, 1u, __ATOMIC_RELEASE);
     }
 }
 static dnl_task_t *choose_next(uint32_t cpu) {
@@ -220,7 +220,7 @@ int scheduler_create_task(dnl_task_entry_t entry, void *argument,
         initial[i] = 0;
     initial[6] = (uint64_t)(uintptr_t)scheduler_task_trampoline;
     task->saved_stack_pointer = (uint64_t)(uintptr_t)initial;
-    ++created_count;
+    __atomic_add_fetch(&created_count, 1u, __ATOMIC_RELEASE);
     const int id = (int)task->id;
     unlock_scheduler();
     irq_restore(flags);
@@ -232,7 +232,7 @@ void scheduler_tick(void) {
     const uint64_t flags = irq_save();
     const uint32_t cpu = current_cpu();
     lock_scheduler();
-    ++tick_count;
+    __atomic_add_fetch(&tick_count, 1u, __ATOMIC_RELEASE);
     for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
         dnl_task_t *task = &tasks[i];
         if (task->state == DNL_TASK_BLOCKED && task->wake_deadline &&
@@ -301,7 +301,7 @@ int scheduler_sleep_ticks(uint64_t ticks) {
         irq_restore(flags);
         return -1;
     }
-    current->wake_deadline = tick_count + ticks;
+    current->wake_deadline = __atomic_load_n(&tick_count, __ATOMIC_ACQUIRE) + ticks;
     current->state = DNL_TASK_BLOCKED;
     switch_from_current(cpu, flags);
     return 0;
@@ -372,7 +372,7 @@ int scheduler_terminate_task(uint64_t task_id) {
         }
         task->state = DNL_TASK_TERMINATED;
         task->wake_deadline = 0;
-        ++completed_count;
+        __atomic_add_fetch(&completed_count, 1u, __ATOMIC_RELEASE);
         const uint32_t cpu = task->cpu_id;
         unlock_scheduler();
         irq_restore(flags);
@@ -406,7 +406,7 @@ _Noreturn void scheduler_task_trampoline(void) {
     task = current_task();
     if (task && task->id && task->state == DNL_TASK_RUNNING) {
         task->state = DNL_TASK_TERMINATED;
-        ++completed_count;
+        __atomic_add_fetch(&completed_count, 1u, __ATOMIC_RELEASE);
     }
     unlock_scheduler();
     irq_restore(flags);
