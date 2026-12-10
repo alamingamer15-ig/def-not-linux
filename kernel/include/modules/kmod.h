@@ -35,6 +35,7 @@ int dnl_kmod_export_symbol(const char *name, uintptr_t address, uint32_t flags);
 
 /* Initialize the manager. Safe to call once during kernel initialization. */
 int dnl_kmod_init(void);
+int dnl_kmod_self_test(void);
 
 /* image must point to a complete, resident ELF64 ET_REL image in kernel memory. */
 int dnl_kmod_load(const void *image, size_t image_size,
