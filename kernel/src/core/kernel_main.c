@@ -1076,7 +1076,25 @@ static void memory_self_test(void) {
         kernel_test_halt("Heap: free/double-free validation failed");
     if (heap_used_bytes() != 0)
         kernel_test_halt("Heap: coalescing/accounting failed");
-    serial_write("Heap: allocation/reallocation/coalescing passed\n");
+
+    uint8_t *resize = (uint8_t *)kmalloc(1024u);
+    if (!resize)
+        kernel_test_halt("Heap: in-place resize allocation failed");
+    for (uint32_t i = 0; i < 128u; ++i)
+        resize[i] = (uint8_t)(0xa5u ^ i);
+    uint8_t *shrunk = (uint8_t *)krealloc(resize, 128u);
+    if (shrunk != resize)
+        kernel_test_halt("Heap: in-place shrink failed");
+    uint8_t *grown = (uint8_t *)krealloc(shrunk, 512u);
+    if (grown != resize)
+        kernel_test_halt("Heap: in-place growth failed");
+    for (uint32_t i = 0; i < 128u; ++i)
+        if (grown[i] != (uint8_t)(0xa5u ^ i))
+            kernel_test_halt("Heap: in-place resize data mismatch");
+    if (kfree(grown) != 0 || heap_used_bytes() != 0)
+        kernel_test_halt("Heap: in-place resize accounting failed");
+
+    serial_write("Heap: allocation/reallocation/coalescing and in-place resize passed\n");
     const uint64_t page = pmm_alloc_page();
     if (!page || (page & 0xfffu))
         kernel_test_halt("PMM: allocation failed");
