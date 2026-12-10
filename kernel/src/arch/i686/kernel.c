@@ -35,6 +35,7 @@ void i686_kernel_main(uint32_t magic, uint32_t multiboot_info) {
         serial_write("def-not-linux i686: invalid Multiboot2 magic\n");
         for (;;) __asm__ volatile("cli; hlt");
     }
+    vga_clear();
     serial_write("def-not-linux\nArchitecture: i686 (32-bit)\n");
     serial_write("Bootloader: GRUB Multiboot2\n");
     serial_write("VGA text output: initialized\n");
