@@ -106,23 +106,26 @@ SMP is currently an x86_64 feature; i686 and AArch64 are not yet SMP-equivalent.
 ### Linux x86_64 syscall module
 
 The syscall handlers live under `kernel/src/modules/syscall/`; the x86-64
-entry/CPU setup remains architecture-specific. The current implemented calls
-use Linux x86-64 syscall numbers:
+entry/CPU setup remains architecture-specific. Implemented calls use Linux
+x86-64 syscall numbers:
 
-- `read` (0): blocking input from the initial COM1 serial console, ending on newline.
-- `write` (1): stdout/stderr output to the COM1 serial console.
-- `sched_yield` (24).
-- `getpid` (39).
+- `read` (0) and `write` (1): initial COM1 serial-console backend.
+- `nanosleep` (35): scheduler-tick sleep at 100 Hz; signal interruption and
+  remaining-time reporting are not implemented.
+- `sched_yield` (24), `getpid` (39), `uname` (63), `getppid` (110),
+  and `gettid` (186).
+- `clock_gettime` (228): `CLOCK_MONOTONIC` only, based on the 100 Hz
+  scheduler tick counter; no realtime clock is available.
+- `getcpu` (309): reports the current logical CPU and NUMA node 0.
 - `exit_group` (231): terminates the process and defers address-space/handle
   cleanup until the parent reaps it.
 
-`exit` (60) is not implemented yet because its Linux semantics terminate only
-the calling thread; this kernel does not yet have Linux-compatible thread-group
-exit semantics. Unsupported syscall numbers return `-ENOSYS` (`-38`).
-The current `read`/`write` implementation is a serial-console backend, not a
-complete Linux TTY or file-descriptor/VFS implementation. `open` (2) and
-`close` (3) await the VFS; `mmap` (9), `munmap` (11), and `brk` (12) await
-complete compatible mapping and heap management.
+`exit` (60) remains unavailable because Linux semantics terminate only the
+calling thread. UID/GID calls await a real credentials model. The current
+`read`/`write` implementation is not a complete TTY or file-descriptor/VFS
+implementation. `open` (2) and `close` (3) await the VFS; `mmap` (9),
+`munmap` (11), and `brk` (12) await complete compatible mapping and heap
+management. Unsupported syscall numbers return `-ENOSYS` (`-38`).
 
 ### Ring 3 is not the same as userspace
 
