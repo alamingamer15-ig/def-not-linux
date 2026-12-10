@@ -553,14 +553,23 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
     const uint32_t self = cpu_local_current_id();
     if (read_cr3() == space->root_physical)
         vmm_activate_kernel();
-    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
-        if (__atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) == space) {
-            if (cpu != self) {
-                dnl_spin_unlock_irqrestore(&vmm_lock, flags);
-                return;
-            }
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        if (cpu == self &&
+            __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) == space)
             vmm_activate_kernel();
-        }
+
+    /* Remote threads may be in flight; wait until their switch-off is visible. */
+    for (;;) {
+        int active_remote = 0;
+        for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+            if (cpu != self &&
+                __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) == space) {
+                active_remote = 1;
+                break;
+            }
+        if (!active_remote)
+            break;
+        __asm__ volatile("pause");
     }
     if (tlb_shootdown(space->root_physical, 0, 1) != 0) {
         dnl_spin_unlock_irqrestore(&vmm_lock, flags);
