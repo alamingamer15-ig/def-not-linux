@@ -321,6 +321,35 @@ int vmm_unmap_page(uint64_t virtual_address) {
     return 0;
 }
 
+int vmm_protect_page(uint64_t virtual_address, uint64_t flags) {
+    if ((virtual_address & 0xfffu) ||
+        (flags & ~(DNL_VM_PRESENT | DNL_VM_WRITABLE |
+                   DNL_VM_NOCACHE | DNL_VM_EXECUTABLE)) ||
+        !(flags & DNL_VM_PRESENT))
+        return -1;
+    const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
+    page_walk_t walk;
+    if (!root_table ||
+        walk_page(root_table, virtual_address, 0, &walk) != 0 ||
+        !(*walk.pte & PAGE_PRESENT)) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return -1;
+    }
+    uint64_t entry = *walk.pte;
+    entry &= ~(PAGE_WRITABLE | PAGE_NOCACHE | PAGE_NX);
+    if (flags & DNL_VM_WRITABLE)
+        entry |= PAGE_WRITABLE;
+    if (flags & DNL_VM_NOCACHE)
+        entry |= PAGE_NOCACHE;
+    if (nx_enabled && !(flags & DNL_VM_EXECUTABLE))
+        entry |= PAGE_NX;
+    *walk.pte = entry;
+    const int result = tlb_shootdown((uint64_t)(uintptr_t)root_table,
+                                     virtual_address, 0);
+    dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+    return result;
+}
+
 uint64_t vmm_translate(uint64_t virtual_address) {
     const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
     const uint64_t result = translate_root(root_table, virtual_address);
