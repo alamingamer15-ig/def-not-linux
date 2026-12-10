@@ -511,6 +511,25 @@ int scheduler_terminate_task(uint64_t task_id) {
     return -1;
 }
 
+int scheduler_task_stopped(uint64_t task_id) {
+    if (!task_id)
+        return 1;
+    const uint64_t flags = irq_save();
+    lock_scheduler();
+    int stopped = 1;
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
+        dnl_task_t *task = &tasks[i];
+        if (task->id != task_id)
+            continue;
+        stopped = task->state == DNL_TASK_TERMINATED &&
+                  !is_current_task(task);
+        break;
+    }
+    unlock_scheduler();
+    irq_restore(flags);
+    return stopped;
+}
+
 void scheduler_ap_idle(void) {
     const uint32_t cpu = current_cpu();
     while (!__atomic_load_n(&scheduler_ready, __ATOMIC_ACQUIRE))
