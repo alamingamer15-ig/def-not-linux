@@ -39,6 +39,7 @@ int scheduler_create_task(dnl_task_entry_t entry, void *argument,
                           uint8_t priority, uint64_t affinity);
 void scheduler_tick(void);
 int scheduler_block_current(void);
+int scheduler_block_current_deferred(void);
 int scheduler_wake(uint64_t task_id);
 int scheduler_sleep_ticks(uint64_t ticks);
 void scheduler_yield(void);
