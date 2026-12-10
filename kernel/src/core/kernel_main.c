@@ -626,12 +626,15 @@ static void smp_scheduler_self_test(void) {
 static void smp_wait_for_reap(void);
 static volatile uint64_t smp_migration_hits[DNL_MAX_CPUS];
 static volatile uint64_t smp_migration_done;
+static volatile uint64_t smp_migration_release;
 
 static void smp_migration_worker(void *argument) {
     (void)argument;
     const uint32_t cpu = scheduler_current_cpu_id();
     if (cpu < DNL_MAX_CPUS)
         __atomic_add_fetch(&smp_migration_hits[cpu], 1u, __ATOMIC_RELAXED);
+    while (!__atomic_load_n(&smp_migration_release, __ATOMIC_ACQUIRE))
+        __asm__ volatile("pause");
     __atomic_add_fetch(&smp_migration_done, 1u, __ATOMIC_RELEASE);
 }
 
@@ -643,6 +646,7 @@ static void smp_migration_self_test(void) {
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
         smp_migration_hits[cpu] = 0;
     smp_migration_done = 0;
+    smp_migration_release = 0;
 
     uint64_t flags;
     __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
@@ -655,6 +659,7 @@ static void smp_migration_self_test(void) {
             kernel_test_halt("SMP migration: task affinity update failed");
         }
     }
+    __atomic_store_n(&smp_migration_release, 1u, __ATOMIC_RELEASE);
     if (flags & (1ull << 9))
         __asm__ volatile("sti" ::: "memory");
 
