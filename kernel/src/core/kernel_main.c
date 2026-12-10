@@ -432,6 +432,28 @@ static void process_test_controller(void *argument) {
         syscall_value != 0x756e694cu)
         kernel_test_halt("Linux syscall uname: output structure invalid");
     serial_write("Linux x86_64 syscalls: getppid, gettid, uname, getcpu and clock_gettime passed from Ring 3\n");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 40u, &syscall_value) != 0 ||
+        syscall_value != 3u)
+        kernel_test_halt("Linux syscall open: returned descriptor invalid");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 44u, &syscall_value) != 0 ||
+        syscall_value != 6u)
+        kernel_test_halt("Linux syscall write: VFS file write failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 48u, &syscall_value) != 0 ||
+        syscall_value != 0u)
+        kernel_test_halt("Linux syscall lseek: VFS rewind failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 52u, &syscall_value) != 0 ||
+        syscall_value != 6u)
+        kernel_test_halt("Linux syscall read: VFS file read failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 56u, &syscall_value) != 0 ||
+        syscall_value != 0u)
+        kernel_test_halt("Linux syscall close: VFS close failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 60u, &syscall_value) != 0 ||
+        syscall_value != 0u)
+        kernel_test_halt("Linux syscall unlink: VFS unlink failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 0x300u, &syscall_value) != 0 ||
+        syscall_value != 0x4f2d5346u)
+        kernel_test_halt("Linux VFS: Ring 3 file contents mismatched");
+    serial_write("Linux x86_64 VFS syscalls: open, write, lseek, read, close and unlink passed from Ring 3\n");
     int thread_exit_a = -99;
     int thread_exit_b = -99;
     if (dnl_thread_join(process_thread_a, &thread_exit_a) != 0 ||

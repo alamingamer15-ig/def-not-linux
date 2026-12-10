@@ -81,6 +81,55 @@ dnl_user_test_start:
     movabsq $0x0000000100001000, %rdi
     movl %eax, 36(%rdi)
 
+    /* Linux open(2): create a RAM-backed file. */
+    leaq .Luser_fs_path(%rip), %rdi
+    movl $0x42, %esi
+    movl $0644, %edx
+    movl $2, %eax
+    syscall
+    movl %eax, %ebx
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 40(%rdi)
+
+    /* Linux write(1): store six bytes in the file. */
+    movl %ebx, %edi
+    leaq .Luser_fs_payload(%rip), %rsi
+    movl $6, %edx
+    movl $1, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 44(%rdi)
+
+    /* Linux lseek(8): rewind to the beginning. */
+    movl %ebx, %edi
+    xorl %esi, %esi
+    xorl %edx, %edx
+    movl $8, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 48(%rdi)
+
+    /* Linux read(0): read the bytes back into user memory. */
+    movl %ebx, %edi
+    movabsq $0x0000000100001300, %rsi
+    movl $6, %edx
+    xorl %eax, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 52(%rdi)
+
+    /* Linux close(3), then unlink(87). */
+    movl %ebx, %edi
+    movl $3, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 56(%rdi)
+    leaq .Luser_fs_path(%rip), %rdi
+    movl $87, %eax
+    syscall
+    movabsq $0x0000000100001000, %rdi
+    movl %eax, 60(%rdi)
+
     movabsq $0x0000000100001000, %rdi
 1:
     incl (%rdi)
@@ -89,6 +138,10 @@ dnl_user_test_start:
 .Luser_write_message:
     .ascii "RING3: WRITE OK\n"
 .Luser_write_message_end:
+.Luser_fs_path:
+    .asciz "/tmp/ring3-test"
+.Luser_fs_payload:
+    .ascii "FS-OK\n"
 dnl_user_test_end:
 
 .section .note.GNU-stack,"",@progbits
