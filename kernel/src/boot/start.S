@@ -13,6 +13,13 @@ multiboot2_header:
     .long 600
     .long 32
     .balign 8
+    /* Request both legacy and extended ACPI RSDP boot-information tags. */
+    .short 1
+    .short 0
+    .long 16
+    .long 14
+    .long 15
+    .balign 8
     .short 0
     .short 0
     .long 8
