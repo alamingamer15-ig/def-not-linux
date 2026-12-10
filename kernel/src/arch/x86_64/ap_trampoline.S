@@ -39,6 +39,20 @@ ap_trampoline_pm32:
     movl %eax, %cr4
     movl 16(%esi), %eax
     movl %eax, %cr3
+    /* Enable NX on APs too; otherwise NX-marked PTEs are reserved bits. */
+    movl $0x80000000, %eax
+    cpuid
+    cmpl $0x80000001, %eax
+    jb 4f
+    movl $0x80000001, %eax
+    cpuid
+    testl $(1 << 20), %edx
+    jz 4f
+    movl $0xc0000080, %ecx
+    rdmsr
+    orl $(1 << 11), %eax
+    wrmsr
+4:
     movl $0xc0000080, %ecx
     rdmsr
     orl $(1 << 8), %eax
