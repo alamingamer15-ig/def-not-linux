@@ -103,6 +103,23 @@ TLB shootdowns and concurrent memory-management paths also need further work.
 The current local-APIC implementation uses xAPIC and does not support x2APIC.
 SMP is currently an x86_64 feature; i686 and AArch64 are not yet SMP-equivalent.
 
+### Linux x86_64 syscall ABI — initial implementation
+
+The first native x86_64 syscall path is wired through the CPU `SYSCALL`/`SYSRET`
+mechanism and uses Linux's x86_64 syscall numbers and register convention. The
+initial implemented calls are:
+
+- `sched_yield` — syscall 24.
+- `getpid` — syscall 39.
+
+Unknown or not-yet-implemented numbers return Linux `-ENOSYS` (`-38`). A
+Ring 3 smoke test invokes `getpid` and checks the returned process ID.
+This is only the beginning of syscall compatibility: file, memory, signal,
+process-creation, descriptor, and time syscalls are not implemented yet.
+The syscall number source is Linux's
+`arch/x86/entry/syscalls/syscall_64.tbl`; this project implements its own
+handlers and does not import Linux's full syscall implementation.
+
 ### Ring 3 is not the same as userspace
 
 Ring 3 describes the CPU's unprivileged execution level. The kernel can enter
