@@ -646,6 +646,8 @@ int dnl_kmod_self_test(void) {
     if (result == 0 && *word != 0x444e584d4f44554cull)
         result = -1;
     arena_release(first, 1u);
+    if (result == 0 && vmm_translate(address) != 0)
+        result = -1;
     return result;
 }
 
