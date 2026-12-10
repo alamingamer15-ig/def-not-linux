@@ -46,7 +46,7 @@ int scheduler_block_current_deferred(void);
 int scheduler_wake(uint64_t task_id);
 int scheduler_sleep_ticks(uint64_t ticks);
 void scheduler_yield(void);
-_Noreturn void scheduler_exit_current(void);
+void scheduler_exit_current(void);
 uint64_t scheduler_current_id(void);
 uint32_t scheduler_current_cpu_id(void);
 uint64_t scheduler_ticks(void);
