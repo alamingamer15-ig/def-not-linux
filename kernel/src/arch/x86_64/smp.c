@@ -32,11 +32,19 @@ static void delay_startup(void) {
     for (volatile uint32_t i = 0; i < 1000000u; ++i)
         __asm__ volatile("pause");
 }
+static uint8_t serial_in(uint16_t port) {
+    uint8_t value;
+    __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static void serial_out(uint16_t port, uint8_t value) {
+    __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
+}
 static void serial_text(const char *s) {
     while (*s) {
-        while ((*(volatile uint8_t *)(uintptr_t)0x3fd & 0x20u) == 0)
+        while ((serial_in(0x3fdu) & 0x20u) == 0)
             __asm__ volatile("pause");
-        *(volatile uint8_t *)(uintptr_t)0x3f8 = (uint8_t)*s++;
+        serial_out(0x3f8u, (uint8_t)*s++);
     }
 }
 static void serial_number(uint32_t value) {
