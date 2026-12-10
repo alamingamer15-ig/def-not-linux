@@ -70,7 +70,6 @@ VFS is RAM-only with limited descriptor semantics.
 | socket | 41 | Not implemented |
 | clone | 56 | Not implemented |
 | fork | 57 | Not implemented |
-| vfork | 58 | Not implemented |
 | execve | 59 | Not implemented |
 | exit | 60 | Explicit unsupported case; per-thread exit semantics are not ready. |
 | wait4 | 61 | Not implemented |
