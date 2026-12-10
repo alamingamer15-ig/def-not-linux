@@ -20,7 +20,7 @@ extern uint8_t boot_stack_top[];
 
 static uint64_t irq_save(void) {
     uint64_t flags;
-    __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
     return flags;
 }
 static void irq_restore(uint64_t flags) {
@@ -28,8 +28,19 @@ static void irq_restore(uint64_t flags) {
         __asm__ volatile("sti" ::: "memory");
 }
 static void lock_scheduler(void) {
-    while (__atomic_exchange_n(&scheduler_lock, 1u, __ATOMIC_ACQUIRE))
-        __asm__ volatile("pause");
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
+    for (;;) {
+        while (__atomic_load_n(&scheduler_lock, __ATOMIC_ACQUIRE))
+            __asm__ volatile("pause");
+        __asm__ volatile("cli" ::: "memory");
+        uint32_t expected = 0;
+        if (__atomic_compare_exchange_n(&scheduler_lock, &expected, 1u, 0,
+                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+            return;
+        if (flags & (1ull << 9))
+            __asm__ volatile("sti" ::: "memory");
+    }
 }
 static void unlock_scheduler(void) {
     __atomic_store_n(&scheduler_lock, 0u, __ATOMIC_RELEASE);
