@@ -1,5 +1,6 @@
 #include "mm/vmm.h"
 #include "mm/pmm.h"
+#include "cpu/local.h"
 
 #define PAGE_MASK 0x000ffffffffff000ull
 #define PAGE_PRESENT 0x001ull
@@ -14,7 +15,7 @@
 extern uint64_t page_map_level4[];
 
 static uint64_t *root_table;
-static dnl_address_space_t *active_space;
+static dnl_address_space_t *active_spaces[DNL_MAX_CPUS];
 static int nx_enabled;
 
 typedef struct {
@@ -181,7 +182,8 @@ static uint64_t translate_root(uint64_t *root, uint64_t address) {
 
 void vmm_init(void) {
     root_table = page_map_level4;
-    active_space = 0;
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        active_spaces[cpu] = 0;
     uint32_t low, high;
     __asm__ volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0xc0000080u));
     (void)high;
@@ -284,6 +286,9 @@ int vmm_address_space_add_region(dnl_address_space_t *space,
 }
 
 int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) {
+    const uint32_t cpu = cpu_local_current_id();
+    dnl_address_space_t *active_space =
+        cpu < DNL_MAX_CPUS ? active_spaces[cpu] : 0;
     if (!active_space || !active_space->root_physical || !from_user ||
         !(error_code & 0x04u) || (error_code & 0x01u) ||
         (error_code & 0x08u) || address < DNL_USER_VIRTUAL_BASE ||
@@ -424,12 +429,16 @@ int vmm_address_space_activate(const dnl_address_space_t *space) {
         (space->root_physical & (DNL_PAGE_SIZE - 1u)))
         return -1;
     __asm__ volatile("mov %0, %%cr3" : : "r"(space->root_physical) : "memory");
-    active_space = (dnl_address_space_t *)space;
+    const uint32_t cpu = cpu_local_current_id();
+    if (cpu < DNL_MAX_CPUS)
+        active_spaces[cpu] = (dnl_address_space_t *)space;
     return 0;
 }
 
 void vmm_activate_kernel(void) {
-    active_space = 0;
+    const uint32_t cpu = cpu_local_current_id();
+    if (cpu < DNL_MAX_CPUS)
+        active_spaces[cpu] = 0;
     if (root_table) {
         const uint64_t physical = (uint64_t)(uintptr_t)root_table;
         __asm__ volatile("mov %0, %%cr3" : : "r"(physical) : "memory");
@@ -478,6 +487,7 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
     (void)pmm_free_page(space->root_physical);
     space->root_physical = 0;
     space->region_count = 0;
-    if (active_space == space)
-        active_space = 0;
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        if (active_spaces[cpu] == space)
+            active_spaces[cpu] = 0;
 }
