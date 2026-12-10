@@ -411,47 +411,6 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
     return 0;
 }
 
-int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) {
-    const uint32_t cpu = cpu_local_current_id();
-    dnl_address_space_t *active_space =
-        cpu < DNL_MAX_CPUS ? active_spaces[cpu] : 0;
-    if (!active_space || !active_space->root_physical || !from_user ||
-        !(error_code & 0x04u) || (error_code & 0x01u) ||
-        (error_code & 0x08u) || address < DNL_USER_VIRTUAL_BASE ||
-        address >= DNL_USER_VIRTUAL_LIMIT)
-        return -1;
-
-    const dnl_vm_region_t *region = 0;
-    for (uint32_t i = 0; i < active_space->region_count; ++i) {
-        const dnl_vm_region_t *candidate = &active_space->regions[i];
-        if (address >= candidate->start && address < candidate->end) {
-            region = candidate;
-            break;
-        }
-    }
-    if (!region || !(region->flags & DNL_VM_DEMAND_ZERO) ||
-        ((error_code & 0x02u) && !(region->flags & DNL_VM_WRITABLE)) ||
-        ((error_code & 0x10u) && !(region->flags & DNL_VM_EXECUTABLE)))
-        return -1;
-
-    const uint64_t page_address = address & ~(DNL_PAGE_SIZE - 1u);
-    const uint64_t physical = pmm_alloc_page();
-    if (!physical)
-        return -1;
-    zero_page(physical);
-
-    uint64_t flags = DNL_VM_PRESENT | DNL_VM_USER;
-    flags |= region->flags & (DNL_VM_WRITABLE | DNL_VM_EXECUTABLE | DNL_VM_NOCACHE);
-    flags |= DNL_VM_OWNED;
-    uint64_t *root = (uint64_t *)(uintptr_t)active_space->root_physical;
-    if (map_page_root(root, active_space->root_physical, page_address,
-                      physical, flags, 1) != 0) {
-        (void)pmm_free_page(physical);
-        return -1;
-    }
-    return 0;
-}
-
 static int table_empty(const uint64_t *table) {
     for (unsigned i = 0; i < 512; ++i)
         if (table[i] & PAGE_PRESENT)
@@ -522,14 +481,6 @@ uint64_t vmm_address_space_translate(const dnl_address_space_t *space,
                        virtual_address);
     dnl_spin_unlock_irqrestore(&vmm_lock, flags);
     return result;
-}
-
-uint64_t vmm_address_space_translate(const dnl_address_space_t *space,
-                                     uint64_t virtual_address) {
-    if (!space || !space->root_physical)
-        return 0;
-    return translate_root((uint64_t *)(uintptr_t)space->root_physical,
-                          virtual_address);
 }
 
 int vmm_user_range_valid(const dnl_address_space_t *space,
