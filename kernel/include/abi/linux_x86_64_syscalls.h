@@ -53,7 +53,6 @@
 #define DNL_LINUX_X86_64_NR_RMDIR            84
 #define DNL_LINUX_X86_64_NR_CREAT            85
 #define DNL_LINUX_X86_64_NR_UNLINK           87
-#define DNL_LINUX_X86_64_NR_READLINK         89
 #define DNL_LINUX_X86_64_NR_GETRLIMIT        97
 #define DNL_LINUX_X86_64_NR_GETUID          102
 #define DNL_LINUX_X86_64_NR_GETGID          104
