@@ -75,15 +75,15 @@ static void clear_process(process_t *process) {
     process->user_stack_top = 0;
     process->exit_status = 0;
     process->state = PROCESS_FREE;
-    process->address_space.root_physical = 0;
+    __atomic_store_n(&process->address_space.root_physical, 0u, __ATOMIC_RELEASE);
     process->address_space.region_count = 0;
-    process->address_space.reserved = 0;
+    __atomic_store_n(&process->address_space.reserved, 0u, __ATOMIC_RELEASE);
 }
 
 static _Noreturn void process_task_entry(void *argument) {
     process_t *process = (process_t *)argument;
     if (!process || process->state != PROCESS_RUNNING ||
-        !process->address_space.root_physical)
+        !__atomic_load_n(&process->address_space.root_physical, __ATOMIC_ACQUIRE))
         for (;;) __asm__ volatile("cli; hlt");
     dnl_x86_64_enter_user_mode(process->entry, process->user_stack_top);
 }
