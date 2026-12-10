@@ -16,7 +16,7 @@ static uint64_t allocation_cursor = 1;
 
 static inline uint64_t irq_save(void) {
     uint64_t flags;
-    __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
     return flags;
 }
 
@@ -27,8 +27,19 @@ static inline void irq_restore(uint64_t flags) {
 
 static volatile uint32_t pmm_lock_word;
 static void pmm_lock(void) {
-    while (__atomic_exchange_n(&pmm_lock_word, 1u, __ATOMIC_ACQUIRE))
-        __asm__ volatile("pause");
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
+    for (;;) {
+        while (__atomic_load_n(&pmm_lock_word, __ATOMIC_ACQUIRE))
+            __asm__ volatile("pause");
+        __asm__ volatile("cli" ::: "memory");
+        uint32_t expected = 0;
+        if (__atomic_compare_exchange_n(&pmm_lock_word, &expected, 1u, 0,
+                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+            return;
+        if (flags & (1ull << 9))
+            __asm__ volatile("sti" ::: "memory");
+    }
 }
 static void pmm_unlock(void) {
     __atomic_store_n(&pmm_lock_word, 0u, __ATOMIC_RELEASE);
