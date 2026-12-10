@@ -35,10 +35,18 @@ static uint64_t next_pid = DNL_PROCESS_KERNEL_PID + 1u;
 static volatile uint32_t process_lock_word;
 static uint64_t irq_save(void) {
     uint64_t flags;
-    __asm__ volatile("pushfq; popq %0; cli" : "=r"(flags) : : "memory");
-    while (__atomic_exchange_n(&process_lock_word, 1u, __ATOMIC_ACQUIRE))
-        __asm__ volatile("pause");
-    return flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
+    for (;;) {
+        while (__atomic_load_n(&process_lock_word, __ATOMIC_ACQUIRE))
+            __asm__ volatile("pause");
+        __asm__ volatile("cli" ::: "memory");
+        uint32_t expected = 0;
+        if (__atomic_compare_exchange_n(&process_lock_word, &expected, 1u, 0,
+                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+            return flags;
+        if (flags & (1ull << 9))
+            __asm__ volatile("sti" ::: "memory");
+    }
 }
 
 static void irq_restore(uint64_t flags) {
