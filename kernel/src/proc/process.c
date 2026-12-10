@@ -7,6 +7,7 @@
 #include "sched/task.h"
 #include "kernel/object.h"
 #include "proc/thread.h"
+#include "cpu/local.h"
 
 #define PROCESS_MAX 16u
 
@@ -179,7 +180,9 @@ int process_create_user(uint64_t parent_pid, const uint8_t *image,
     if (task_id < 0 ||
         scheduler_configure_task((uint64_t)task_id, &process->address_space,
             (uint64_t)(uintptr_t)(process->kernel_interrupt_stack +
-                                  sizeof(process->kernel_interrupt_stack))) != 0) {
+                                  sizeof(process->kernel_interrupt_stack))) != 0 ||
+        scheduler_set_affinity((uint64_t)task_id,
+                               cpu_local_online_mask()) != 0) {
         if (task_id > 0)
             (void)scheduler_terminate_task((uint64_t)task_id);
         vmm_address_space_destroy(&process->address_space);
@@ -375,7 +378,9 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
     if (task_id < 0 ||
         scheduler_configure_task((uint64_t)task_id, &process->address_space,
             (uint64_t)(uintptr_t)(process->kernel_interrupt_stack +
-                                  sizeof(process->kernel_interrupt_stack))) != 0) {
+                                  sizeof(process->kernel_interrupt_stack))) != 0 ||
+        scheduler_set_affinity((uint64_t)task_id,
+                               cpu_local_online_mask()) != 0) {
         if (task_id > 0)
             (void)scheduler_terminate_task((uint64_t)task_id);
         vmm_address_space_destroy(&process->address_space);
