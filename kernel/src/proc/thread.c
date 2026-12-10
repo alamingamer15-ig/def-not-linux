@@ -1,4 +1,5 @@
 #include "proc/thread.h"
+#include "cpu/local.h"
 
 #include "proc/process.h"
 #include "sched/task.h"
@@ -96,7 +97,9 @@ int dnl_thread_create(uint64_t owner_pid, dnl_thread_entry_t entry,
     if (task_id < 0 ||
         scheduler_configure_task((uint64_t)task_id, space,
             (uint64_t)(uintptr_t)(thread->kernel_stack +
-                                  sizeof(thread->kernel_stack))) != 0) {
+                                  sizeof(thread->kernel_stack))) != 0 ||
+        scheduler_set_affinity((uint64_t)task_id,
+                               cpu_local_online_mask()) != 0) {
         if (task_id > 0) (void)scheduler_terminate_task((uint64_t)task_id);
         thread->state = THREAD_FREE;
         thread->owner_pid = 0;
