@@ -33,7 +33,20 @@ static int signature(const char *a, const char *b, uint32_t n) {
     for (uint32_t i = 0; i < n; ++i) if (a[i] != b[i]) return 0;
     return 1;
 }
-static const rsdp_v2_t *find_rsdp(void) {
+static const rsdp_v2_t *find_rsdp(const void *override, uint32_t length) {
+    if (override && length >= sizeof(rsdp_v1_t)) {
+        const rsdp_v1_t *v1 = (const rsdp_v1_t *)override;
+        if (signature(v1->signature, "RSD PTR ", 8) &&
+            checksum(v1, sizeof(*v1)) == 0) {
+            const rsdp_v2_t *v2 = (const rsdp_v2_t *)override;
+            if (v1->revision < 2)
+                return v2;
+            if (length >= sizeof(rsdp_v2_t) &&
+                v2->length >= sizeof(rsdp_v2_t) &&
+                v2->length <= length && checksum(v2, v2->length) == 0)
+                return v2;
+        }
+    }
     const uint16_t ebda_segment = *(volatile const uint16_t *)(uintptr_t)0x40e;
     const uintptr_t ebda = (uintptr_t)ebda_segment << 4;
     const uintptr_t ranges[2][2] = {
@@ -89,10 +102,11 @@ static const madt_t *find_madt(const rsdp_v2_t *rsdp) {
     }
     return 0;
 }
-int acpi_discover_cpus(dnl_acpi_cpu_list_t *out) {
+int acpi_discover_cpus(const void *rsdp_override, uint32_t rsdp_length,
+                       dnl_acpi_cpu_list_t *out) {
     if (!out) return -1;
     out->count = 0;
-    const rsdp_v2_t *rsdp = find_rsdp();
+    const rsdp_v2_t *rsdp = find_rsdp(rsdp_override, rsdp_length);
     const madt_t *madt = find_madt(rsdp);
     if (!madt) return -1;
     const uint8_t *cursor = (const uint8_t *)madt + sizeof(*madt);
