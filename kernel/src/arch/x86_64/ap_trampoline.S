@@ -57,6 +57,7 @@ ap_trampoline_lm64:
     movl 4(%esi), %edi
     movq 8(%rsi), %rsp
     andq $-16, %rsp
+    subq $8, %rsp
     movq 24(%rsi), %rax
     jmp *%rax
 
