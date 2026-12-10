@@ -221,3 +221,12 @@ uint32_t dnl_thread_count(uint64_t owner_pid) {
     irq_restore(flags);
     return count;
 }
+
+uint64_t dnl_thread_owner_pid(uint64_t tid) {
+    if (!tid) return 0;
+    const uint64_t flags = irq_save();
+    thread_record_t *thread = find_thread(tid);
+    const uint64_t owner = thread ? thread->owner_pid : 0;
+    irq_restore(flags);
+    return owner;
+}
