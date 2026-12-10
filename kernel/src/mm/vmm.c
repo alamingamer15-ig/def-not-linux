@@ -636,19 +636,23 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
         activate_kernel_locked(self);
     dnl_spin_unlock_irqrestore(&vmm_lock, flags);
 
-    /* Ask CPUs still executing this space to schedule away from it. */
-    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
-        if (cpu == self ||
-            __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) != space)
-            continue;
-        dnl_cpu_local_t *local = cpu_local_get(cpu);
-        if (local && local->online)
-            (void)lapic_send_ipi(local->apic_id, 0xf1u);
-    }
-
+    /*
+     * A CPU may have acquired its activation reference just before the
+     * destroying bit was set, then publish active_spaces after this point.
+     * Keep nudging any CPU that publishes this space until every ref drains.
+     */
     while ((__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) &
-            DNL_VM_SPACE_REF_MASK) != 0)
+            DNL_VM_SPACE_REF_MASK) != 0) {
+        for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
+            if (cpu == self ||
+                __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) != space)
+                continue;
+            dnl_cpu_local_t *local = cpu_local_get(cpu);
+            if (local && __atomic_load_n(&local->online, __ATOMIC_ACQUIRE))
+                (void)lapic_send_ipi(local->apic_id, 0xf1u);
+        }
         __asm__ volatile("pause");
+    }
 
     flags = dnl_spin_lock_irqsave(&vmm_lock);
     /* Activation is blocked by the destroy bit; all references have drained. */
