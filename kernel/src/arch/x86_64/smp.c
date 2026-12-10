@@ -77,6 +77,7 @@ int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
         params[i].apic_id = 0xffffffffu;
 
     uint32_t launched = 0;
+    uint32_t startup_failures = 0;
     for (uint32_t i = 0; i < cpus.count && launched < DNL_MAX_CPUS - 1u; ++i) {
         const uint32_t apic_id = cpus.apic_ids[i];
         if (apic_id == bsp_apic) continue;
@@ -104,11 +105,13 @@ int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
         serial_text("\n");
         if (lapic_send_init(local->apic_id) != 0) {
             serial_text("SMP: INIT delivery failed\n");
+            ++startup_failures;
             continue;
         }
         delay_startup();
         if (lapic_send_startup(local->apic_id, AP_STARTUP_VECTOR) != 0) {
             serial_text("SMP: first SIPI delivery failed\n");
+            ++startup_failures;
             continue;
         }
         delay_startup();
@@ -127,6 +130,10 @@ int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
     serial_text(" enabled ACPI CPUs; online ");
     serial_number(online_count);
     serial_text("\n");
+    if (startup_failures || online_count != launched + 1u) {
+        serial_text("SMP: AP startup incomplete; refusing partial SMP state\n");
+        return -1;
+    }
     return 0;
 }
 
