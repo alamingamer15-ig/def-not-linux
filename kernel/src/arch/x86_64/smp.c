@@ -107,7 +107,7 @@ void smp_ap_entry(uint32_t logical_id, uint64_t stack_top) {
         for (;;) __asm__ volatile("cli; hlt");
     if (gdt_init_cpu(logical_id, stack_top) != 0)
         for (;;) __asm__ volatile("cli; hlt");
-    interrupts_init();
+    interrupts_load();
     if (!lapic_init())
         for (;;) __asm__ volatile("cli; hlt");
     if (cpu_local_mark_online(logical_id) != 0)
