@@ -498,6 +498,9 @@ int scheduler_set_affinity(uint64_t task_id, uint64_t affinity) {
     }
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
         load[cpu] += run_queues[cpu].count;
+    if (target_task->state == DNL_TASK_READY &&
+        target_task->cpu_id < DNL_MAX_CPUS && load[target_task->cpu_id])
+        --load[target_task->cpu_id];
     uint32_t target = DNL_MAX_CPUS;
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
         if ((eligible & (1ull << cpu)) &&
