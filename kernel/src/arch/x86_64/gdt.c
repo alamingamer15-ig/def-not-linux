@@ -1,29 +1,16 @@
 #include "arch/x86_64/gdt.h"
+#include "cpu/local.h"
 
 #include <stddef.h>
 
-#define GDT_KERNEL_CODE 0x08u
-#define GDT_KERNEL_DATA 0x10u
-#define GDT_USER_DATA   0x18u
-#define GDT_USER_CODE   0x20u
-#define GDT_TSS         0x28u
+#define GDT_CPU_COUNT DNL_MAX_CPUS
 
 typedef struct __attribute__((packed)) {
     uint32_t reserved0;
-    uint64_t rsp0;
-    uint64_t rsp1;
-    uint64_t rsp2;
-    uint64_t reserved1;
-    uint64_t ist1;
-    uint64_t ist2;
-    uint64_t ist3;
-    uint64_t ist4;
-    uint64_t ist5;
-    uint64_t ist6;
-    uint64_t ist7;
+    uint64_t rsp0, rsp1, rsp2, reserved1;
+    uint64_t ist1, ist2, ist3, ist4, ist5, ist6, ist7;
     uint64_t reserved2;
-    uint16_t reserved3;
-    uint16_t iomap_base;
+    uint16_t reserved3, iomap_base;
 } x86_64_tss_t;
 
 typedef struct __attribute__((packed)) {
@@ -31,17 +18,21 @@ typedef struct __attribute__((packed)) {
     uint64_t base;
 } x86_64_gdt_pointer_t;
 
-static uint64_t gdt[7] __attribute__((aligned(16)));
-static x86_64_tss_t tss __attribute__((aligned(16)));
-static uint8_t double_fault_stack[16384] __attribute__((aligned(16)));
-static uint8_t nmi_stack[16384] __attribute__((aligned(16)));
-static uint8_t machine_check_stack[16384] __attribute__((aligned(16)));
-static int gdt_ready;
+typedef struct {
+    uint64_t entries[7] __attribute__((aligned(16)));
+    x86_64_tss_t tss __attribute__((aligned(16)));
+    uint8_t double_fault_stack[4096] __attribute__((aligned(16)));
+    uint8_t nmi_stack[4096] __attribute__((aligned(16)));
+    uint8_t machine_check_stack[4096] __attribute__((aligned(16)));
+    uint8_t ready;
+} x86_64_cpu_gdt_t;
 
+static x86_64_cpu_gdt_t cpu_gdts[GDT_CPU_COUNT];
 extern uint8_t boot_stack_top[];
 extern void dnl_x86_64_load_gdt(const x86_64_gdt_pointer_t *pointer);
 
-static void set_tss_descriptor(uint64_t base, uint32_t limit) {
+static void set_tss_descriptor(uint64_t *gdt, uint64_t base,
+                               uint32_t limit) {
     gdt[5] = ((uint64_t)(limit & 0xffffu)) |
              ((base & 0xffffffull) << 16) |
              (0x89ull << 40) |
@@ -50,31 +41,51 @@ static void set_tss_descriptor(uint64_t base, uint32_t limit) {
     gdt[6] = base >> 32;
 }
 
-void gdt_init(void) {
+int gdt_init_cpu(uint32_t logical_id, uint64_t kernel_stack_top) {
+    if (logical_id >= GDT_CPU_COUNT || !kernel_stack_top ||
+        (kernel_stack_top & 0x0full))
+        return -1;
+
+    x86_64_cpu_gdt_t *cpu = &cpu_gdts[logical_id];
     for (unsigned i = 0; i < 7; ++i)
-        gdt[i] = 0;
+        cpu->entries[i] = 0;
 
-    gdt[1] = 0x00af9a000000ffffull;
-    gdt[2] = 0x00cf92000000ffffull;
-    gdt[3] = 0x00cff2000000ffffull;
-    gdt[4] = 0x00affa000000ffffull;
+    cpu->entries[1] = 0x00af9a000000ffffull;
+    cpu->entries[2] = 0x00cf92000000ffffull;
+    cpu->entries[3] = 0x00cff2000000ffffull;
+    cpu->entries[4] = 0x00affa000000ffffull;
 
-    tss.rsp0 = (uint64_t)(uintptr_t)boot_stack_top;
-    tss.ist1 = (uint64_t)(uintptr_t)(double_fault_stack + sizeof(double_fault_stack));
-    tss.ist2 = (uint64_t)(uintptr_t)(nmi_stack + sizeof(nmi_stack));
-    tss.ist3 = (uint64_t)(uintptr_t)(machine_check_stack + sizeof(machine_check_stack));
-    tss.iomap_base = (uint16_t)sizeof(tss);
-    set_tss_descriptor((uint64_t)(uintptr_t)&tss, (uint32_t)sizeof(tss) - 1u);
+    cpu->tss.rsp0 = kernel_stack_top;
+    cpu->tss.ist1 = (uint64_t)(uintptr_t)
+        (cpu->double_fault_stack + sizeof(cpu->double_fault_stack));
+    cpu->tss.ist2 = (uint64_t)(uintptr_t)
+        (cpu->nmi_stack + sizeof(cpu->nmi_stack));
+    cpu->tss.ist3 = (uint64_t)(uintptr_t)
+        (cpu->machine_check_stack + sizeof(cpu->machine_check_stack));
+    cpu->tss.iomap_base = (uint16_t)sizeof(cpu->tss);
+    set_tss_descriptor(cpu->entries, (uint64_t)(uintptr_t)&cpu->tss,
+                       (uint32_t)sizeof(cpu->tss) - 1u);
 
     const x86_64_gdt_pointer_t pointer = {
-        .limit = (uint16_t)(sizeof(gdt) - 1u),
-        .base = (uint64_t)(uintptr_t)gdt
+        .limit = (uint16_t)(sizeof(cpu->entries) - 1u),
+        .base = (uint64_t)(uintptr_t)cpu->entries
     };
     dnl_x86_64_load_gdt(&pointer);
-    gdt_ready = 1;
+    cpu->ready = 1;
+    dnl_cpu_local_t *local = cpu_local_get(logical_id);
+    if (local)
+        local->kernel_stack_top = kernel_stack_top;
+    return 0;
+}
+
+void gdt_init(void) {
+    (void)gdt_init_cpu(0, (uint64_t)(uintptr_t)boot_stack_top);
 }
 
 void gdt_set_kernel_stack(uint64_t stack_top) {
-    if (gdt_ready && stack_top)
-        tss.rsp0 = stack_top;
+    if (!stack_top)
+        return;
+    const uint32_t id = cpu_local_current_id();
+    if (id < GDT_CPU_COUNT && cpu_gdts[id].ready)
+        cpu_gdts[id].tss.rsp0 = stack_top;
 }
