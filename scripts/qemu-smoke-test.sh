@@ -6,11 +6,12 @@ mkdir -p build
 
 run_test() {
     local mode="$1"
-    shift
-    local log="build/qemu-serial-${mode}.log"
+    local cpu_count="$2"
+    shift 2
+    local log="build/qemu-serial-${mode}-${cpu_count}cpu.log"
     set +e
     timeout --signal=TERM 15s qemu-system-x86_64 \
-        -M q35 -cpu qemu64 -smp 4 -m 256M -vga std \
+        -M q35 -cpu qemu64 -smp "$cpu_count" -m 256M -vga std \
         "$@" -cdrom "$ISO" -boot d \
         -display none -monitor none -serial "file:$log" \
         -no-reboot -no-shutdown
@@ -38,6 +39,11 @@ run_test() {
         "Mutex: lock/unlock passed"
         "Scheduler: terminated task stacks reclaimed"
         "GPU scheduler: priority ordering passed"
+        "SMP scheduler: parallel task execution on every online CPU passed"
+        "SMP migration: affinity changes and CPU load balancing passed"
+        "SMP TLB shootdown: all APs invalidated stale translations"
+        "SMP resources: mutexes, blocked IPC, events and timers passed"
+        "Threads: remote running thread terminated during process teardown"
         "GDT/TSS: loaded; DF/NMI/MCE IST stacks active"
         "IDT: all 256 vectors installed"
         "PIT: 100 ticks reached"
@@ -67,7 +73,9 @@ run_test() {
     cat "$log"
 }
 
-run_test bios
+for cpu_count in 2 4 8; do
+    run_test bios "$cpu_count"
+done
 
 OVMF_CODE="$(find /usr/share/OVMF -maxdepth 1 -type f \
     \( -name 'OVMF_CODE_4M.fd' -o -name 'OVMF_CODE.fd' \) \
@@ -82,6 +90,9 @@ if [[ -z "$OVMF_CODE" || -z "$OVMF_VARS_TEMPLATE" ]]; then
 fi
 
 cp "$OVMF_VARS_TEMPLATE" build/OVMF_VARS.fd
-run_test uefi \
-    -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
-    -drive "if=pflash,format=raw,file=build/OVMF_VARS.fd"
+for cpu_count in 2 4 8; do
+    cp "$OVMF_VARS_TEMPLATE" build/OVMF_VARS.fd
+    run_test uefi "$cpu_count" \
+        -drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" \
+        -drive "if=pflash,format=raw,file=build/OVMF_VARS.fd"
+done
