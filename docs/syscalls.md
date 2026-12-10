@@ -51,7 +51,7 @@ These are early implementations, not a claim of complete Linux ABI conformance.
 In particular, the console backend is COM1 rather than a complete TTY, and the
 VFS is RAM-only with limited descriptor semantics.
 
-## Catalogued but not implemented (34)
+## Remaining catalog entries (34: 33 unimplemented, 1 explicitly unsupported)
 
 | Syscall | Number | Status |
 |---|---:|---|
