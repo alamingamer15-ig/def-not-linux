@@ -56,7 +56,8 @@ static void request_reschedule_all(void) {
 }
 static int is_current_task(const dnl_task_t *task) {
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
-        if (current_tasks[cpu] == task || switching_tasks[cpu] == task)
+        if (current_tasks[cpu] == task ||
+            __atomic_load_n(&switching_tasks[cpu], __ATOMIC_ACQUIRE) == task)
             return 1;
     return 0;
 }
@@ -153,7 +154,7 @@ static void switch_from_current(uint32_t cpu, uint64_t flags) {
     if (local)
         local->current_task = next;
     if (next != previous)
-        switching_tasks[cpu] = previous;
+        __atomic_store_n(&switching_tasks[cpu], previous, __ATOMIC_RELEASE);
     unlock_scheduler();
 
     if (next != previous) {
@@ -189,7 +190,7 @@ void scheduler_init(void) {
     }
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
         dnl_cpu_local_t *local = cpu_local_get(cpu);
-        switching_tasks[cpu] = 0;
+        __atomic_store_n(&switching_tasks[cpu], 0, __ATOMIC_RELEASE);
         if (!(cpu_local_online_mask() & (1ull << cpu))) {
             current_tasks[cpu] = 0;
             continue;
