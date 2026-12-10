@@ -21,6 +21,26 @@ userspace component should not automatically take down the kernel. That
 requires isolation boundaries and recovery paths; it is not a guarantee against
 kernel bugs, compromised kernel code, or hardware failure.
 
+## Linux kernel module compatibility — early groundwork
+
+The initial x86_64 Linux module compatibility work targets a Linux 7.2
+compatibility profile. It adds a bounded, read-only ELF64 relocatable-module
+inspector and initial compatibility headers for version and common
+`.modinfo` declarations.
+
+This is **not loadable `.ko` support yet**. The inspector does not allocate
+module sections, apply relocations, resolve kernel symbols, execute module
+initializers, or unload modules. The compatibility headers are only a small
+starting subset and do not provide the Linux driver core or full kernel API.
+No Linux kernel implementation files have been imported in this initial step.
+
+Remaining work includes safe section mapping and W^X permissions, x86_64
+relocation support, exported-symbol/version handling, module dependency and
+reference management, init/exit execution, and Linux device/driver, PCI, IRQ,
+DMA, memory, and workqueue interfaces. A reported version string is a target
+profile identifier, not proof of ABI compatibility. Drivers must be rejected
+when required interfaces or ABI checks are not implemented.
+
 ## Current direction
 
 - Architectures: x86_64, i686 (32-bit x86), and AArch64 (arm64). No ARMv7 target.

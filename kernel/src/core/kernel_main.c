@@ -10,6 +10,7 @@
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/apic.h"
 #include "modules/smp.h"
+#include "modules/linux_elf64.h"
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "mm/vmm.h"
@@ -30,7 +31,18 @@
 
 #define COM1 0x3f8
 
-static _Noreturn void kernel_test_halt(const char *reason);
+static _Noreturn void kernel_test_halt(const char *reason);\n
+static void linux_module_inspector_self_test(void) {
+    dnl_linux_module_info_t info;
+    const uint8_t short_image[8] = {0};
+    if (dnl_linux_module_inspect(0, 0, &info) != DNL_KMOD_E_ARGUMENT ||
+        dnl_linux_module_inspect(short_image, sizeof(short_image), &info) !=
+            DNL_KMOD_E_TRUNCATED)
+        kernel_test_halt("Linux module inspector: input validation failed");
+    serial_write("Linux .ko inspector: argument and truncated-image checks passed (inspection only)\\n");
+}
+
+
 
 static inline void outb(uint16_t port, uint8_t value) {
     __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
@@ -1183,6 +1195,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     }
 
     serial_init();
+    linux_module_inspector_self_test();
     screen_boot_message(info->framebuffer);
 
     pmm_init(info);

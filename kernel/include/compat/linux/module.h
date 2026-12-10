@@ -1,0 +1,30 @@
+#ifndef DNL_COMPAT_LINUX_MODULE_H
+#define DNL_COMPAT_LINUX_MODULE_H
+
+/*
+ * Initial Linux module metadata compatibility.
+ * This header only emits standard .modinfo strings and entry-point names.
+ * It is not a replacement for the full Linux <linux/module.h> API.
+ */
+#define __DNL_JOIN2(a, b) a##b
+#define __DNL_JOIN(a, b) __DNL_JOIN2(a, b)
+#define MODULE_INFO(tag, info) \
+    static const char __DNL_JOIN(__dnl_modinfo_, __COUNTER__)[] \
+    __attribute__((used, section(".modinfo"))) = #tag "=" info
+#define MODULE_LICENSE(value) MODULE_INFO(license, value)
+#define MODULE_AUTHOR(value) MODULE_INFO(author, value)
+#define MODULE_DESCRIPTION(value) MODULE_INFO(description, value)
+#define MODULE_VERSION(value) MODULE_INFO(version, value)
+#define MODULE_ALIAS(value) MODULE_INFO(alias, value)
+#define MODULE_FIRMWARE(value) MODULE_INFO(firmware, value)
+#define MODULE_DEVICE_TABLE(type, name)
+
+typedef int (*dnl_linux_module_init_fn)(void);
+typedef void (*dnl_linux_module_exit_fn)(void);
+
+#define module_init(function) \
+    int init_module(void) { return (function)(); }
+#define module_exit(function) \
+    void cleanup_module(void) { (function)(); }
+
+#endif
