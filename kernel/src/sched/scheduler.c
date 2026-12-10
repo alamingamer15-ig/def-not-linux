@@ -105,8 +105,15 @@ static void request_reschedule(uint32_t cpu) {
     if (cpu >= DNL_MAX_CPUS || cpu == current_cpu())
         return;
     dnl_cpu_local_t *local = cpu_local_get(cpu);
-    if (local && local->online)
-        (void)lapic_send_ipi(local->apic_id, 0xf1u);
+    if (!local || !__atomic_load_n(&local->online, __ATOMIC_ACQUIRE))
+        return;
+
+    /* Coalesce requests while a reschedule IPI is already in flight. */
+    if (__atomic_exchange_n(&local->reschedule_pending, 1u,
+                            __ATOMIC_ACQ_REL) != 0u)
+        return;
+    if (lapic_send_ipi(local->apic_id, 0xf1u) != 0)
+        __atomic_store_n(&local->reschedule_pending, 0u, __ATOMIC_RELEASE);
 }
 static void request_reschedule_all(void) {
     const uint64_t mask = cpu_local_online_mask();

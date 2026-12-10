@@ -437,6 +437,28 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
         return -1;
     }
     const uint64_t page_address = address & ~(DNL_PAGE_SIZE - 1u);
+    const uint64_t active_root =
+        __atomic_load_n(&active_space->root_physical, __ATOMIC_ACQUIRE);
+    uint64_t *root = (uint64_t *)(uintptr_t)active_root;
+
+    /*
+     * Another CPU may have resolved the same demand-zero fault while this
+     * CPU waited for vmm_lock. Accept the winner's mapping instead of
+     * treating the duplicate fault as a fatal mapping collision.
+     */
+    page_walk_t existing;
+    if (walk_page(root, page_address, 0, &existing) == 0 &&
+        (*existing.pte & PAGE_PRESENT)) {
+        const uint64_t entry = *existing.pte;
+        const int writable = (entry & PAGE_WRITABLE) != 0;
+        const int executable = !nx_enabled || !(entry & PAGE_NX);
+        const int permitted = (entry & PAGE_USER) &&
+            (!(error_code & 0x02u) || writable) &&
+            (!(error_code & 0x10u) || executable);
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return permitted ? 0 : -1;
+    }
+
     const uint64_t physical = pmm_alloc_page();
     if (!physical) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
@@ -446,8 +468,6 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
     uint64_t map_flags = DNL_VM_PRESENT | DNL_VM_USER | DNL_VM_OWNED;
     map_flags |= region->flags &
         (DNL_VM_WRITABLE | DNL_VM_EXECUTABLE | DNL_VM_NOCACHE);
-    const uint64_t active_root = __atomic_load_n(&active_space->root_physical, __ATOMIC_ACQUIRE);
-    uint64_t *root = (uint64_t *)(uintptr_t)active_root;
     if (map_page_root(root, active_root, page_address,
                       physical, map_flags, 1) != 0) {
         (void)pmm_free_page(physical);

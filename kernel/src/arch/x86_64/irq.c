@@ -22,6 +22,10 @@ void irq_dispatch(const dnl_interrupt_frame_t *frame) {
         return;
     }
     if (frame->vector == 0xf1u) {
+        dnl_cpu_local_t *local = cpu_local_get(cpu_local_current_id());
+        if (local)
+            __atomic_store_n(&local->reschedule_pending, 0u,
+                             __ATOMIC_RELEASE);
         lapic_eoi();
         scheduler_yield();
         return;
