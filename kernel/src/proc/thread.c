@@ -116,7 +116,9 @@ int dnl_thread_create(uint64_t owner_pid, dnl_thread_entry_t entry,
 }
 
 int dnl_thread_join(uint64_t tid, int *exit_code) {
-    if (!tid || !exit_code || !scheduler_current_id()) return -1;
+    if (!tid || !exit_code || !scheduler_current_id() ||
+        tid == scheduler_current_id())
+        return -1;
     for (;;) {
         const uint64_t flags = irq_save();
         thread_record_t *thread = find_thread(tid);
@@ -125,14 +127,28 @@ int dnl_thread_join(uint64_t tid, int *exit_code) {
             return -1;
         }
         if (thread->state == THREAD_EXITED) {
-            *exit_code = thread->exit_code;
-            thread->state = THREAD_FREE;
-            thread->tid = 0;
-            thread->owner_pid = 0;
-            thread->entry = 0;
-            thread->argument = 0;
+            const int result_code = thread->exit_code;
             irq_restore(flags);
-            return 0;
+            if (!scheduler_task_stopped(tid)) {
+                if (scheduler_sleep_ticks(1u) != 0)
+                    return -1;
+                continue;
+            }
+
+            const uint64_t finish_flags = irq_save();
+            thread = find_thread(tid);
+            if (thread && thread->state == THREAD_EXITED) {
+                *exit_code = result_code;
+                thread->state = THREAD_FREE;
+                thread->tid = 0;
+                thread->owner_pid = 0;
+                thread->entry = 0;
+                thread->argument = 0;
+                irq_restore(finish_flags);
+                return 0;
+            }
+            irq_restore(finish_flags);
+            continue;
         }
         irq_restore(flags);
         if (scheduler_sleep_ticks(1u) != 0)
