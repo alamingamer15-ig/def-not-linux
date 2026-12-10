@@ -189,6 +189,7 @@ void scheduler_init(void) {
     }
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
         dnl_cpu_local_t *local = cpu_local_get(cpu);
+        switching_tasks[cpu] = 0;
         if (!(cpu_local_online_mask() & (1ull << cpu))) {
             current_tasks[cpu] = 0;
             continue;
