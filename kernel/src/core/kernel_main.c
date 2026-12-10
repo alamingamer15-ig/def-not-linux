@@ -200,13 +200,10 @@ static void screen_boot_message(const dnl_framebuffer_t *fb) {
     for (uint32_t y = 0; y < fb->height; ++y)
         for (uint32_t x = 0; x < fb->width; ++x)
             pixel(fb, x, y, 0x00000000);
-    const uint32_t scale = fb->width >= 640 ? 3 : 2;
-    draw_text(fb, 32, 32, "DEF-NOT-LINUX", 0x00ffffff, scale);
-    draw_text(fb, 32, 32 + 12 * scale, "BOOTED", 0x0000ff80, scale);
-    draw_text(fb, 32, 32 + 25 * scale, "STATUS: READY", 0x00ffffff, scale);
+    /* Keep the framebuffer black; kernel diagnostics begin at the top-left. */
     console_fb = fb;
     console_x = console_margin;
-    console_y = 32 + 25 * scale + 14 * scale;
+    console_y = console_margin;
 }
 
 
