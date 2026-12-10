@@ -33,6 +33,7 @@
 
 static _Noreturn void kernel_test_halt(const char *reason);
 static void serial_write(const char *text);
+static void screen_console_char(char value);
 
 static void linux_module_inspector_self_test(void) {
     dnl_linux_module_info_t info;
@@ -63,6 +64,7 @@ static void serial_char(char value) {
     while ((inb(COM1 + 5) & 0x20u) == 0)
         __asm__ volatile("pause");
     outb(COM1, (uint8_t)value);
+    screen_console_char(value);
 }
 static void serial_write(const char *text) {
     if (!text) return;
@@ -95,11 +97,39 @@ static const uint8_t *glyph(char c) {
         {17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
         {17,17,10,4,4,4,4},{31,1,2,4,8,16,31}
     };
+    static const uint8_t digits[10][7] = {
+        {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
+        {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
+        {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
+        {14,17,17,15,1,1,14}
+    };
     static const uint8_t dash[7] = {0,0,0,31,0,0,0};
     static const uint8_t colon[7] = {0,4,4,0,4,4,0};
+    static const uint8_t dot[7] = {0,0,0,0,0,12,12};
+    static const uint8_t slash[7] = {1,2,2,4,8,8,16};
+    static const uint8_t underscore[7] = {0,0,0,0,0,0,31};
+    static const uint8_t left_bracket[7] = {14,8,8,8,8,8,14};
+    static const uint8_t right_bracket[7] = {14,2,2,2,2,2,14};
+    static const uint8_t paren[7] = {2,4,8,8,8,4,2};
+    static const uint8_t equal[7] = {0,31,0,31,0,0,0};
+    static const uint8_t comma[7] = {0,0,0,0,4,4,8};
+    static const uint8_t plus[7] = {0,4,4,31,4,4,0};
+    static const uint8_t bang[7] = {4,4,4,4,4,0,4};
+    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
     if (c >= 'A' && c <= 'Z') return letters[c - 'A'];
+    if (c >= '0' && c <= '9') return digits[c - '0'];
     if (c == '-') return dash;
     if (c == ':') return colon;
+    if (c == '.') return dot;
+    if (c == '/') return slash;
+    if (c == '_') return underscore;
+    if (c == '[') return left_bracket;
+    if (c == ']') return right_bracket;
+    if (c == '(' || c == ')') return paren;
+    if (c == '=') return equal;
+    if (c == ',') return comma;
+    if (c == '+') return plus;
+    if (c == '!') return bang;
     return blank;
 }
 static void pixel(const dnl_framebuffer_t *fb, uint32_t x, uint32_t y,
@@ -122,15 +152,60 @@ static void draw_text(const dnl_framebuffer_t *fb, uint32_t x, uint32_t y,
                                   y + gy * scale + sy, color);
     }
 }
+static const dnl_framebuffer_t *console_fb;
+static uint32_t console_x;
+static uint32_t console_y;
+static const uint32_t console_margin = 8;
+static const uint32_t console_line_height = 10;
+static const uint32_t console_color = 0x00d8e6f5;
+
+static void screen_console_scroll(void) {
+    if (!console_fb || console_fb->height <= console_line_height) return;
+    const dnl_framebuffer_t *fb = console_fb;
+    for (uint32_t y = 0; y < fb->height - console_line_height; ++y) {
+        volatile uint32_t *dst = (volatile uint32_t *)(uintptr_t)(fb->address + (uint64_t)y * fb->pitch);
+        volatile uint32_t *src = (volatile uint32_t *)(uintptr_t)(fb->address + (uint64_t)(y + console_line_height) * fb->pitch);
+        for (uint32_t x = 0; x < fb->width; ++x) dst[x] = src[x];
+    }
+    for (uint32_t y = fb->height - console_line_height; y < fb->height; ++y)
+        for (uint32_t x = 0; x < fb->width; ++x) pixel(fb, x, y, 0x00101828);
+    console_y = fb->height - console_line_height;
+}
+
+static void screen_console_char(char value) {
+    if (!console_fb) return;
+    if (value == '\r') return;
+    if (value == '\n') {
+        console_x = console_margin;
+        console_y += console_line_height;
+    } else if (value == '\t') {
+        console_x = ((console_x / 48u) + 1u) * 48u;
+    } else {
+        if (console_x + 6u > console_fb->width - console_margin) {
+            console_x = console_margin;
+            console_y += console_line_height;
+        }
+        if (console_y + 7u >= console_fb->height) screen_console_scroll();
+        char one[2] = { value, 0 };
+        draw_text(console_fb, console_x, console_y, one, console_color, 1);
+        console_x += 6u;
+    }
+    if (console_y + 7u >= console_fb->height) screen_console_scroll();
+}
+
 static void screen_boot_message(const dnl_framebuffer_t *fb) {
+    console_fb = 0;
     if (!fb || fb->type != 1 || fb->bits_per_pixel != 32 || !fb->address) return;
     for (uint32_t y = 0; y < fb->height; ++y)
         for (uint32_t x = 0; x < fb->width; ++x)
             pixel(fb, x, y, 0x00101828);
-    const uint32_t scale = fb->width >= 640 ? 4 : 2;
+    const uint32_t scale = fb->width >= 640 ? 3 : 2;
     draw_text(fb, 32, 32, "DEF-NOT-LINUX", 0x00ffffff, scale);
     draw_text(fb, 32, 32 + 12 * scale, "BOOTED", 0x0000ff80, scale);
     draw_text(fb, 32, 32 + 25 * scale, "STATUS: READY", 0x00ffffff, scale);
+    console_fb = fb;
+    console_x = console_margin;
+    console_y = 32 + 25 * scale + 14 * scale;
 }
 
 
@@ -1197,8 +1272,8 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     }
 
     serial_init();
-    linux_module_inspector_self_test();
     screen_boot_message(info->framebuffer);
+    linux_module_inspector_self_test();
 
     pmm_init(info);
     heap_init();
