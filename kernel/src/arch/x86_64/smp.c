@@ -54,9 +54,9 @@ static void serial_number(uint32_t value) {
     while (value) { b[n++] = (char)('0' + value % 10u); value /= 10u; }
     while (n) { char c[2] = { b[--n], 0 }; serial_text(c); }
 }
-int smp_init(void) {
+int smp_init(const void *rsdp_override, uint32_t rsdp_length) {
     dnl_acpi_cpu_list_t cpus;
-    if (!lapic_is_available() || acpi_discover_cpus(&cpus) != 0) {
+    if (!lapic_is_available() || acpi_discover_cpus(rsdp_override, rsdp_length, &cpus) != 0) {
         serial_text("SMP: ACPI MADT unavailable; remaining on BSP\n");
         return 0;
     }
