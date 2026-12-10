@@ -600,9 +600,13 @@ int dnl_kmod_load(const void *image, size_t image_size,
         return -1;
 
     uint64_t lock = lock_manager();
-    if (module_find_locked(info.name)) {
-        unlock_manager(lock);
-        return -1;
+    for (uint32_t i = 0; i < DNL_KMOD_MAX_MODULES; ++i) {
+        if (modules[i].state != DNL_KMOD_STATE_EMPTY &&
+            modules[i].state != DNL_KMOD_STATE_FAILED &&
+            text_equal(modules[i].name, info.name)) {
+            unlock_manager(lock);
+            return -1;
+        }
     }
     module_t *module = 0;
     for (uint32_t i = 0; i < DNL_KMOD_MAX_MODULES; ++i)
@@ -621,7 +625,6 @@ int dnl_kmod_load(const void *image, size_t image_size,
 
     const int result = module_load_image(module, image, image_size);
     if (result != 0) {
-        if (module->exit_function) module->exit_function();
         module_memory_release(module);
         module_dependencies_release(module);
         lock = lock_manager();
