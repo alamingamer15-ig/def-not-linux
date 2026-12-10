@@ -109,10 +109,34 @@ void vmm_tlb_shootdown_ipi(void) {
 }
 
 static uint64_t *next_table(uint64_t *parent, unsigned index, int create) {
-    const uint64_t entry = parent[index];
+    uint64_t entry = parent[index];
     if (entry & PAGE_PRESENT) {
-        if (entry & PAGE_LARGE)
-            return 0;
+        if (entry & PAGE_LARGE) {
+            if (!create)
+                return 0;
+            /*
+             * Split an existing 2 MiB identity mapping into 4 KiB entries.
+             * This lets the module arena replace individual pages without
+             * disturbing neighboring identity-mapped physical memory.
+             */
+            const uint64_t physical_base =
+                entry & 0x000fffffffe00000ull;
+            const uint64_t inherited_flags = entry &
+                (PAGE_PRESENT | PAGE_WRITABLE | PAGE_USER |
+                 PAGE_NOCACHE | PAGE_NX);
+            const uint64_t table_physical = pmm_alloc_page();
+            if (!table_physical)
+                return 0;
+            zero_page(table_physical);
+            uint64_t *table = (uint64_t *)(uintptr_t)table_physical;
+            for (unsigned i = 0; i < 512; ++i)
+                table[i] = (physical_base +
+                    (uint64_t)i * DNL_PAGE_SIZE) | inherited_flags;
+            parent[index] = table_physical |
+                PAGE_PRESENT | PAGE_WRITABLE |
+                (entry & PAGE_USER);
+            return table;
+        }
         return (uint64_t *)(uintptr_t)(entry & PAGE_MASK);
     }
     if (!create)
