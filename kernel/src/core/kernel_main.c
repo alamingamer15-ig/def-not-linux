@@ -11,6 +11,7 @@
 #include "arch/x86_64/apic.h"
 #include "modules/smp.h"
 #include "modules/linux_elf64.h"
+#include "modules/kmod.h"
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "mm/vmm.h"
@@ -1345,6 +1346,9 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("[MM] initializing virtual memory manager\n");
     vmm_init();
     serial_write("[MM] memory managers online\n");
+    if (dnl_kmod_init() != 0)
+        kernel_test_halt("KMOD: module manager initialization failed");
+    serial_write("[KMOD] x86_64 module manager online; exported DNX ABI symbols registered\n");
     if (pmm_free_pages() == 0)
         kernel_test_halt("PMM: no usable physical pages");
     memory_self_test();
