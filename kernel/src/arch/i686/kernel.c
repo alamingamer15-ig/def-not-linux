@@ -32,6 +32,8 @@ __attribute__((noreturn))
 void i686_kernel_main(uint32_t magic, uint32_t multiboot_info) {
     (void)multiboot_info;
     serial_init();
+    serial_write("[BOOT] i686 serial console online\\n");
+    serial_write("[BOOT] entered kernel through Multiboot2\\n");
     if (magic != MULTIBOOT2_MAGIC) {
         serial_write("def-not-linux i686: invalid Multiboot2 magic\n");
         dnl_cpu_halt();
