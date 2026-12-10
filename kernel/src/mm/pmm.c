@@ -81,6 +81,14 @@ static void reserve_range(uint64_t base, uint64_t length) {
         page_set(page, 1);
 }
 
+void pmm_reserve_range(uint64_t base, uint64_t length) {
+    const uint64_t flags = irq_save();
+    pmm_lock();
+    reserve_range(base, length);
+    pmm_unlock();
+    irq_restore(flags);
+}
+
 void pmm_init(const dnl_boot_info_t *info) {
     for (uint64_t i = 0; i < DNL_BITMAP_BYTES; ++i) {
         page_bitmap[i] = 0xffu;
