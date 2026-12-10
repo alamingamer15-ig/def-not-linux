@@ -375,6 +375,8 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
         (error_code & 0x08u) || address < DNL_USER_VIRTUAL_BASE ||
         address >= DNL_USER_VIRTUAL_LIMIT)
         return -1;
+    /* A page-fault gate clears IF; allow TLB IPIs while waiting for the VMM lock. */
+    __asm__ volatile("sti" ::: "memory");
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
     const dnl_vm_region_t *region = 0;
     for (uint32_t i = 0; i < active_space->region_count; ++i) {
