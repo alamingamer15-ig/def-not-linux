@@ -28,14 +28,19 @@ manager. It validates `.ko` images, allocates and maps module sections,
 applies a bounded set of x86-64 RELA relocations, resolves explicitly exported
 DNX kernel symbols, applies section permissions with W^X enforcement, checks
 already-loaded dependencies, and supports module init/exit callbacks,
-references, inspection, and unloading.
+references, inspection, and unloading. Linux x86-64 `init_module` (175) and `delete_module` (176)
+syscall wrappers are also present, with a 512 KiB image limit and no module
+parameter support yet.
 
 This is an early DNX module ABI, **not general Linux driver compatibility**.
 Only symbols explicitly exported by DNX are available to modules. Linux
 drivers importing unavailable Linux kernel APIs are rejected. Linux module
 symbol exports, full `__versions` CRC validation, signatures, the Linux
 driver core, PCI/IRQ/DMA/workqueue APIs, and userspace `insmod`/`modprobe`
-interfaces remain unimplemented. Module images are kernel-trusted code and
+interfaces remain unimplemented. `finit_module` (313) and module capability
+checks are also pending; all current userspace processes still run with UID/GID
+0, so module loading is only appropriate in trusted test environments.
+Module images are kernel-trusted code and
 must not be loaded from untrusted sources.
 
 The loader is x86_64-only and currently uses a bounded 16 MiB module mapping
