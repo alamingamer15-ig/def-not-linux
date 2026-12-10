@@ -1,9 +1,6 @@
 #include "arch/x86_64/syscall.h"
 
 #include "cpu/local.h"
-#include "proc/process.h"
-#include "sched/task.h"
-#include "abi/linux_x86_64_syscalls.h"
 
 #define IA32_EFER          0xc0000080u
 #define IA32_STAR          0xc0000081u
@@ -42,17 +39,3 @@ int syscall_init_cpu(uint32_t logical_id) {
     return 0;
 }
 
-int64_t dnl_x86_64_syscall_dispatch(const dnl_x86_64_syscall_frame_t *frame) {
-    if (!frame)
-        return -38; /* Linux -ENOSYS */
-
-    switch ((uint32_t)frame->rax) {
-    case DNL_LINUX_X86_64_NR_SCHED_YIELD: /* sched_yield */
-        scheduler_yield();
-        return 0;
-    case DNL_LINUX_X86_64_NR_GETPID: /* getpid */
-        return (int64_t)process_current_pid();
-    default:
-        return -38; /* -ENOSYS: syscall number is not implemented yet. */
-    }
-}
