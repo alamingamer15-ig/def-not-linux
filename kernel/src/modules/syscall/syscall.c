@@ -57,6 +57,14 @@ static int64_t linux_sys_getppid(void) {
     return (int64_t)process_get_parent_pid(process_current_pid());
 }
 static int64_t linux_sys_gettid(void) { return (int64_t)process_current_tid(); }
+/* DNX currently creates every userspace process with root credentials.
+ * Until per-process credentials and set*id operations exist, these Linux
+ * identity queries consistently report that initial credential set.
+ */
+static int64_t linux_sys_getuid(void) { return 0; }
+static int64_t linux_sys_getgid(void) { return 0; }
+static int64_t linux_sys_geteuid(void) { return 0; }
+static int64_t linux_sys_getegid(void) { return 0; }
 static int64_t linux_sys_uname(uint64_t user_name) {
     static const linux_utsname_t name = {
         "Linux", "def-not-linux", "7.2.0-dnl", "#1 SMP", "x86_64", "(none)"
@@ -146,6 +154,10 @@ int64_t dnl_x86_64_syscall_dispatch(
         return (int64_t)process_current_pid();
     case DNL_LINUX_X86_64_NR_GETPPID: return linux_sys_getppid();
     case DNL_LINUX_X86_64_NR_GETTID: return linux_sys_gettid();
+    case DNL_LINUX_X86_64_NR_GETUID: return linux_sys_getuid();
+    case DNL_LINUX_X86_64_NR_GETGID: return linux_sys_getgid();
+    case DNL_LINUX_X86_64_NR_GETEUID: return linux_sys_geteuid();
+    case DNL_LINUX_X86_64_NR_GETEGID: return linux_sys_getegid();
     case DNL_LINUX_X86_64_NR_UNAME: return linux_sys_uname(frame->rdi);
     case DNL_LINUX_X86_64_NR_GETCPU: return linux_sys_getcpu(frame->rdi, frame->rsi);
     case DNL_LINUX_X86_64_NR_CLOCK_GETTIME:
