@@ -405,6 +405,32 @@ static void process_test_controller(void *argument) {
                          &write_result) != 0 || write_result != 16u)
         kernel_test_halt("Linux syscall write: ABI test failed");
     serial_write("Linux x86_64 syscall: write (1) passed from Ring 3\n");
+    uint32_t syscall_value = 0;
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 12u, &syscall_value) != 0 ||
+        syscall_value != 1u)
+        kernel_test_halt("Linux syscall getppid: ABI test failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 16u, &syscall_value) != 0 ||
+        syscall_value != (uint32_t)pid)
+        kernel_test_halt("Linux syscall gettid: ABI test failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 20u, &syscall_value) != 0 ||
+        syscall_value != 0u)
+        kernel_test_halt("Linux syscall uname: ABI test failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 24u, &syscall_value) != 0 ||
+        syscall_value != 0u)
+        kernel_test_halt("Linux syscall getcpu: ABI test failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 28u, &syscall_value) != 0 ||
+        syscall_value >= cpu_local_online_count())
+        kernel_test_halt("Linux syscall getcpu: CPU result invalid");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 32u, &syscall_value) != 0 ||
+        syscall_value != 0u)
+        kernel_test_halt("Linux syscall getcpu: NUMA node result invalid");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 36u, &syscall_value) != 0 ||
+        syscall_value != 0u)
+        kernel_test_halt("Linux syscall clock_gettime: ABI test failed");
+    if (process_read_u32(pid, PROCESS_TEST_DATA_VA + 0x100u, &syscall_value) != 0 ||
+        syscall_value != 0x756e694cu)
+        kernel_test_halt("Linux syscall uname: output structure invalid");
+    serial_write("Linux x86_64 syscalls: getppid, gettid, uname, getcpu and clock_gettime passed from Ring 3\n");
     int thread_exit_a = -99;
     int thread_exit_b = -99;
     if (dnl_thread_join(process_thread_a, &thread_exit_a) != 0 ||
