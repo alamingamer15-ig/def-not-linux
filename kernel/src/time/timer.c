@@ -54,6 +54,7 @@ int dnl_timer_cancel(dnl_timer_t *timer) {
     const uint64_t flags = dnl_spin_lock_irqsave(&timer_lock);
     timer->armed = 0;
     timer->expired = 0;
+    (void)wait_queue_wake_all(&timer->waiters);
     dnl_spin_unlock_irqrestore(&timer_lock, flags);
     return 0;
 }
