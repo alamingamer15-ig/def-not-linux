@@ -51,5 +51,6 @@ int vmm_user_range_valid(const dnl_address_space_t *space,
                          uint64_t address, uint64_t length, int write);
 int vmm_address_space_activate(const dnl_address_space_t *space);
 void vmm_activate_kernel(void);
+void vmm_tlb_shootdown_ipi(void);
 
 #endif
