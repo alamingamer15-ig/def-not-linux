@@ -14,6 +14,7 @@ extern "C" {
 #define DNL_PROCESS_WAIT_RUNNING 1
 
 int process_init(void);
+_Noreturn void process_exit_current(int status);
 uint64_t process_current_pid(void);
 int process_create_user(uint64_t parent_pid, const uint8_t *image,
                         uint64_t image_size, uint8_t priority,

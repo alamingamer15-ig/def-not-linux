@@ -112,6 +112,10 @@ int64_t dnl_x86_64_syscall_dispatch(
         return 0;
     case DNL_LINUX_X86_64_NR_GETPID:
         return (int64_t)process_current_pid();
+    case DNL_LINUX_X86_64_NR_EXIT_GROUP:
+        process_exit_current((int)(frame->rdi & 0xffu));
+    case DNL_LINUX_X86_64_NR_EXIT:
+        return -38; /* Per-thread Linux exit semantics are not ready yet. */
     default:
         return -38; /* -ENOSYS */
     }

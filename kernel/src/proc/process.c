@@ -24,6 +24,7 @@ typedef struct {
     uint64_t entry;
     uint64_t user_stack_top;
     int exit_status;
+    uint8_t resources_pending;
     process_state_t state;
     dnl_address_space_t address_space;
     dnl_handle_table_t handles;
@@ -74,6 +75,7 @@ static void clear_process(process_t *process) {
     process->entry = 0;
     process->user_stack_top = 0;
     process->exit_status = 0;
+    process->resources_pending = 0;
     process->state = PROCESS_FREE;
     __atomic_store_n(&process->address_space.root_physical, 0u, __ATOMIC_RELEASE);
     process->address_space.region_count = 0;
@@ -413,6 +415,39 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
     return 0;
 }
 
+
+_Noreturn void process_exit_current(int status) {
+    const uint64_t pid = process_current_pid();
+    if (!pid || pid == DNL_PROCESS_KERNEL_PID)
+        for (;;) __asm__ volatile("cli; hlt");
+
+    /* Linux exit_group semantics: stop sibling tasks before publishing exit. */
+    dnl_thread_terminate_process(pid);
+
+    const uint64_t flags = irq_save();
+    process_t *process = find_process(pid);
+    if (!process || process->state != PROCESS_RUNNING) {
+        irq_restore(flags);
+        for (;;) __asm__ volatile("cli; hlt");
+    }
+    process->exit_status = status & 0xff;
+    process->resources_pending = 1;
+    process->task_id = 0;
+    process->state = PROCESS_EXITED;
+
+    for (uint32_t i = 1; i < PROCESS_MAX; ++i) {
+        if (processes[i].state != PROCESS_FREE &&
+            processes[i].parent_pid == pid)
+            processes[i].parent_pid = DNL_PROCESS_KERNEL_PID;
+    }
+    process_t *parent = find_process(process->parent_pid);
+    if (!parent || parent->state != PROCESS_RUNNING)
+        process->parent_pid = DNL_PROCESS_KERNEL_PID;
+    irq_restore(flags);
+
+    scheduler_exit_current();
+}
+
 int process_terminate(uint64_t pid, int exit_status) {
     if (!pid || pid == DNL_PROCESS_KERNEL_PID)
         return -1;
@@ -457,13 +492,31 @@ int process_wait(uint64_t parent_pid, uint64_t child_pid, int *exit_status) {
         irq_restore(flags);
         return -1;
     }
-    if (child->state == PROCESS_RUNNING) {
+    if (child->state == PROCESS_RUNNING ||
+        child->state == PROCESS_REAPING) {
         irq_restore(flags);
         return DNL_PROCESS_WAIT_RUNNING;
     }
-    *exit_status = child->exit_status;
-    clear_process(child);
-    irq_restore(flags);
+    const int result_status = child->exit_status;
+    const int release_resources = child->resources_pending != 0;
+    if (release_resources) {
+        child->resources_pending = 0;
+        child->state = PROCESS_REAPING;
+        irq_restore(flags);
+
+        /* The exiting task has switched away before its parent can reap it. */
+        dnl_handle_table_close_all(&child->handles);
+        vmm_address_space_destroy(&child->address_space);
+
+        const uint64_t reap_flags = irq_save();
+        if (child->state == PROCESS_REAPING && child->pid == child_pid)
+            clear_process(child);
+        irq_restore(reap_flags);
+    } else {
+        clear_process(child);
+        irq_restore(flags);
+    }
+    *exit_status = result_status;
     return 0;
 }
 
