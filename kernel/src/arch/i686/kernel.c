@@ -32,17 +32,21 @@ __attribute__((noreturn))
 void i686_kernel_main(uint32_t magic, uint32_t multiboot_info) {
     (void)multiboot_info;
     serial_init();
-    serial_write("[BOOT] i686 serial console online\\n");
-    serial_write("[BOOT] entered kernel through Multiboot2\\n");
+    serial_write("[BOOT] i686 serial console online\n");
+    serial_write("[BOOT] entered kernel through Multiboot2\n");
     if (magic != MULTIBOOT2_MAGIC) {
         serial_write("def-not-linux i686: invalid Multiboot2 magic\n");
         dnl_cpu_halt();
     }
+    serial_write("[BOOT] Multiboot2 magic validated\n");
     vga_clear();
+    serial_write("[CONSOLE] VGA text buffer cleared (black)\n");
     serial_write("def-not-linux\nArchitecture: i686 (32-bit)\n");
     serial_write("Bootloader: GRUB Multiboot2\n");
     serial_write("VGA text output: initialized\n");
     serial_write("Serial output: initialized\n");
+    serial_write("[BOOT] minimal i686 platform initialization complete\n");
+    serial_write("[INFO] memory management, interrupts and scheduler are not yet ported\n");
     serial_write("Status: READY\n");
     for (;;) __asm__ volatile("cli; hlt");
 }
