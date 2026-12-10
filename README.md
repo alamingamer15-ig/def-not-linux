@@ -236,3 +236,17 @@ This kernel: Copyright (C) 2026 Alamin (alamingamer15-ig).
 Also I like Linux :heart:
 
 I need some Linux seeing this
+
+
+### Block devices and partition discovery
+
+The filesystem layer now has a bounded block-device interface with logical
+block-size validation, overflow-safe LBA range checks, read-only enforcement,
+and optional flush support. The partition scanner recognizes primary MBR
+partitions and GPT partition entries after validating the GPT header and
+partition-entry-array CRCs. Extended MBR partitions are not traversed.
+
+This is storage infrastructure only: no AHCI/NVMe/USB mass-storage driver is
+registered yet, and no partition is mounted by the kernel. FAT32, ext3, and
+ext4 filesystem drivers are not implemented yet. The existing VFS remains
+RAM-only until those drivers and a mount layer are completed and tested.
