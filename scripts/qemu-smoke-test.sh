@@ -43,6 +43,7 @@ run_test() {
         "SMP migration: affinity changes and CPU load balancing passed"
         "SMP TLB shootdown: all APs invalidated stale translations"
         "SMP resources: mutexes, blocked IPC, events and timers passed"
+        "SMP memory: concurrent physical-page and heap allocation/free passed"
         "Threads: remote running thread terminated during process teardown"
         "GDT/TSS: loaded; DF/NMI/MCE IST stacks active"
         "IDT: all 256 vectors installed"
