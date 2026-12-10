@@ -31,7 +31,9 @@
 
 #define COM1 0x3f8
 
-static _Noreturn void kernel_test_halt(const char *reason);\n
+static _Noreturn void kernel_test_halt(const char *reason);
+static void serial_write(const char *text);
+
 static void linux_module_inspector_self_test(void) {
     dnl_linux_module_info_t info;
     const uint8_t short_image[8] = {0};
@@ -39,7 +41,7 @@ static void linux_module_inspector_self_test(void) {
         dnl_linux_module_inspect(short_image, sizeof(short_image), &info) !=
             DNL_KMOD_E_TRUNCATED)
         kernel_test_halt("Linux module inspector: input validation failed");
-    serial_write("Linux .ko inspector: argument and truncated-image checks passed (inspection only)\\n");
+    serial_write("Linux .ko inspector: argument and truncated-image checks passed (inspection only)\n");
 }
 
 
