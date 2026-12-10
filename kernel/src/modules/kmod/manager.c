@@ -88,6 +88,7 @@ static uint32_t exported_count;
 static uint8_t arena_used[DNL_KMOD_ARENA_PAGES];
 static uint64_t arena_physical[DNL_KMOD_ARENA_PAGES];
 static volatile uint32_t manager_lock;
+static volatile uint32_t arena_lock_word;
 static uint8_t manager_ready;
 
 static uint64_t lock_manager(void) {
@@ -107,6 +108,26 @@ static uint64_t lock_manager(void) {
 }
 static void unlock_manager(uint64_t flags) {
     __atomic_store_n(&manager_lock, 0u, __ATOMIC_RELEASE);
+    if (flags & (1ull << 9))
+        __asm__ volatile("sti" ::: "memory");
+}
+static uint64_t lock_arena(void) {
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
+    for (;;) {
+        while (__atomic_load_n(&arena_lock_word, __ATOMIC_ACQUIRE))
+            __asm__ volatile("pause");
+        __asm__ volatile("cli" ::: "memory");
+        uint32_t expected = 0;
+        if (__atomic_compare_exchange_n(&arena_lock_word, &expected, 1u, 0,
+                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+            return flags;
+        if (flags & (1ull << 9))
+            __asm__ volatile("sti" ::: "memory");
+    }
+}
+static void unlock_arena(uint64_t flags) {
+    __atomic_store_n(&arena_lock_word, 0u, __ATOMIC_RELEASE);
     if (flags & (1ull << 9))
         __asm__ volatile("sti" ::: "memory");
 }
@@ -203,6 +224,7 @@ static int arena_allocate(uint32_t pages, uint64_t alignment,
         !alignment || alignment > KMOD_PAGE_SIZE ||
         (alignment & (alignment - 1u)))
         return -1;
+    uint64_t arena_flags = lock_arena();
     for (uint32_t first = 0; first <= DNL_KMOD_ARENA_PAGES - pages; ++first) {
         uintptr_t address = (uintptr_t)(KMOD_ARENA_BASE +
             (uint64_t)first * KMOD_PAGE_SIZE);
@@ -219,6 +241,7 @@ static int arena_allocate(uint32_t pages, uint64_t alignment,
                     arena_physical[first + j] = 0;
                     arena_used[first + j] = 0;
                 }
+                unlock_arena(arena_flags);
                 return -1;
             }
             arena_used[first + i] = 1;
@@ -234,6 +257,7 @@ static int arena_allocate(uint32_t pages, uint64_t alignment,
                     arena_physical[first + j] = 0;
                     arena_used[first + j] = 0;
                 }
+                unlock_arena(arena_flags);
                 return -1;
             }
             zero_bytes((void *)(address + (uint64_t)i * KMOD_PAGE_SIZE),
@@ -241,14 +265,17 @@ static int arena_allocate(uint32_t pages, uint64_t alignment,
         }
         *first_out = first;
         *address_out = address;
+        unlock_arena(arena_flags);
         return 0;
     }
+    unlock_arena(arena_flags);
     return -1;
 }
 static void arena_release(uint32_t first, uint32_t pages) {
     if (first >= DNL_KMOD_ARENA_PAGES ||
         pages > DNL_KMOD_ARENA_PAGES - first)
         return;
+    uint64_t arena_flags = lock_arena();
     for (uint32_t i = 0; i < pages; ++i) {
         uint32_t slot = first + i;
         uintptr_t address = (uintptr_t)(KMOD_ARENA_BASE +
@@ -261,6 +288,7 @@ static void arena_release(uint32_t first, uint32_t pages) {
             arena_used[slot] = 0;
         }
     }
+    unlock_arena(arena_flags);
 }
 static void module_memory_release(module_t *module) {
     for (uint32_t i = 0; i < module->section_count; ++i) {
