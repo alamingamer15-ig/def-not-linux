@@ -63,8 +63,8 @@ run_test() {
         exit 1
     fi
 
-    if ! grep -Fq "SMP: discovered 4 enabled ACPI CPUs; online 4" "$log"; then
-        echo "QEMU $mode did not bring all four CPUs online (QEMU exit: $status)." >&2
+    if ! grep -Fq "SMP: discovered ${cpu_count} enabled ACPI CPUs; online ${cpu_count}" "$log"; then
+        echo "QEMU $mode did not bring all ${cpu_count} CPUs online (QEMU exit: $status)." >&2
         cat "$log" >&2
         exit 1
     fi
@@ -89,7 +89,6 @@ if [[ -z "$OVMF_CODE" || -z "$OVMF_VARS_TEMPLATE" ]]; then
     exit 1
 fi
 
-cp "$OVMF_VARS_TEMPLATE" build/OVMF_VARS.fd
 for cpu_count in 2 4 8; do
     cp "$OVMF_VARS_TEMPLATE" build/OVMF_VARS.fd
     run_test uefi "$cpu_count" \
