@@ -78,7 +78,6 @@ VFS is RAM-only with limited descriptor semantics.
 | getcwd | 79 | Not implemented |
 | chdir | 80 | Not implemented |
 | rename | 82 | Not implemented |
-| readlink | 89 | Not implemented |
 | getrlimit | 97 | Not implemented |
 | getuid | 102 | Not implemented; credentials model is absent. |
 | getgid | 104 | Not implemented; credentials model is absent. |
