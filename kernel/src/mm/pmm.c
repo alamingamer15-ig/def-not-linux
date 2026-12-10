@@ -25,6 +25,15 @@ static inline void irq_restore(uint64_t flags) {
         __asm__ volatile("sti" ::: "memory");
 }
 
+static volatile uint32_t pmm_lock_word;
+static void pmm_lock(void) {
+    while (__atomic_exchange_n(&pmm_lock_word, 1u, __ATOMIC_ACQUIRE))
+        __asm__ volatile("pause");
+}
+static void pmm_unlock(void) {
+    __atomic_store_n(&pmm_lock_word, 0u, __ATOMIC_RELEASE);
+}
+
 /* The bitmap uses one for unavailable pages and zero for usable pages. */
 static void page_set(uint64_t page, int used) {
     const uint8_t mask = (uint8_t)(1u << (page & 7u));
@@ -120,8 +129,10 @@ void pmm_init(const dnl_boot_info_t *info) {
 
 uint64_t pmm_alloc_page(void) {
     const uint64_t flags = irq_save();
+    pmm_lock();
 
     if (free_pages == 0) {
+        pmm_unlock();
         irq_restore(flags);
         return 0;
     }
@@ -142,12 +153,14 @@ uint64_t pmm_alloc_page(void) {
             if (allocation_cursor >= DNL_MAX_PHYSICAL_PAGES)
                 allocation_cursor = 1;
 
+            pmm_unlock();
             irq_restore(flags);
             return page * DNL_PAGE_SIZE;
         }
         ++page;
     }
 
+    pmm_unlock();
     irq_restore(flags);
     return 0;
 }
@@ -159,11 +172,13 @@ int pmm_free_page(uint64_t physical_address) {
         return -1;
 
     const uint64_t flags = irq_save();
+    pmm_lock();
     const uint64_t page = physical_address / DNL_PAGE_SIZE;
     const uint8_t mask = (uint8_t)(1u << (page & 7u));
 
     /* Only pages returned by pmm_alloc_page() may be released. */
     if ((allocated_bitmap[page >> 3] & mask) == 0) {
+        pmm_unlock();
         irq_restore(flags);
         return -1;
     }
@@ -175,6 +190,7 @@ int pmm_free_page(uint64_t physical_address) {
     if (page < allocation_cursor)
         allocation_cursor = page;
 
+    pmm_unlock();
     irq_restore(flags);
     return 0;
 }
@@ -184,9 +200,19 @@ uint64_t pmm_total_pages(void) {
 }
 
 uint64_t pmm_free_pages(void) {
-    return free_pages;
+    const uint64_t flags = irq_save();
+    pmm_lock();
+    const uint64_t value = free_pages;
+    pmm_unlock();
+    irq_restore(flags);
+    return value;
 }
 
 uint64_t pmm_allocated_pages(void) {
-    return allocated_pages;
+    const uint64_t flags = irq_save();
+    pmm_lock();
+    const uint64_t value = allocated_pages;
+    pmm_unlock();
+    irq_restore(flags);
+    return value;
 }
