@@ -19,6 +19,7 @@ typedef struct {
     uint64_t r13;
     uint64_t r14;
     uint64_t r15;
+    uint64_t user_rsp;
 } dnl_x86_64_syscall_frame_t;
 
 int syscall_init_cpu(uint32_t logical_id);

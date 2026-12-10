@@ -9,6 +9,7 @@ dnl_x86_64_syscall_entry:
     swapgs
     movq %rsp, %gs:48
     movq %gs:16, %rsp
+    pushq %gs:48
 
     /* Frame layout matches dnl_x86_64_syscall_frame_t. */
     pushq %r15
@@ -51,7 +52,7 @@ dnl_x86_64_syscall_entry:
     popq %r14
     popq %r15
 
-    movq %gs:48, %rsp
+    movq (%rsp), %rsp
     swapgs
     sysretq
 .size dnl_x86_64_syscall_entry, .-dnl_x86_64_syscall_entry
