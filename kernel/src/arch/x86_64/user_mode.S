@@ -26,7 +26,10 @@ dnl_x86_64_enter_user_mode:
 .global dnl_user_test_end
 dnl_user_test_start:
     movq $0x12345678, -8(%rsp)
+    movl $39, %eax
+    syscall
     movabsq $0x0000000100001000, %rdi
+    movl %eax, 4(%rdi)
 1:
     incl (%rdi)
     pause

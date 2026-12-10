@@ -88,6 +88,24 @@ static _Noreturn void process_task_entry(void *argument) {
     dnl_x86_64_enter_user_mode(process->entry, process->user_stack_top);
 }
 
+
+uint64_t process_current_pid(void) {
+    const uint64_t task_id = scheduler_current_id();
+    if (!task_id)
+        return DNL_PROCESS_KERNEL_PID;
+    const uint64_t flags = irq_save();
+    uint64_t pid = DNL_PROCESS_KERNEL_PID;
+    for (uint32_t i = 1; i < PROCESS_MAX; ++i) {
+        if (processes[i].state == PROCESS_RUNNING &&
+            processes[i].task_id == task_id) {
+            pid = processes[i].pid;
+            break;
+        }
+    }
+    irq_restore(flags);
+    return pid;
+}
+
 int process_init(void) {
     const uint64_t flags = irq_save();
     for (uint32_t i = 0; i < PROCESS_MAX; ++i) {

@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 #define DNL_MAX_CPUS 16u
+#define DNL_CPU_LOCAL_KERNEL_STACK_TOP_OFFSET 16
+#define DNL_CPU_LOCAL_SYSCALL_USER_RSP_OFFSET 48
 
 typedef struct {
     uint32_t logical_id;
@@ -14,6 +16,7 @@ typedef struct {
     void *current_task;
     volatile uint64_t reschedule_pending;
     volatile uint64_t ticks;
+    uint64_t syscall_user_rsp;
 } dnl_cpu_local_t;
 
 int cpu_local_init_bsp(void);

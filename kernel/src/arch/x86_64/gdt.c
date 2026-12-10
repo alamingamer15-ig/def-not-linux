@@ -1,5 +1,6 @@
 #include "arch/x86_64/gdt.h"
 #include "cpu/local.h"
+#include "arch/x86_64/syscall.h"
 
 #include <stddef.h>
 
@@ -75,6 +76,8 @@ int gdt_init_cpu(uint32_t logical_id, uint64_t kernel_stack_top) {
     dnl_cpu_local_t *local = cpu_local_get(logical_id);
     if (local)
         local->kernel_stack_top = kernel_stack_top;
+    if (syscall_init_cpu(logical_id) != 0)
+        return -1;
     return 0;
 }
 
@@ -86,6 +89,10 @@ void gdt_set_kernel_stack(uint64_t stack_top) {
     if (!stack_top)
         return;
     const uint32_t id = cpu_local_current_id();
-    if (id < GDT_CPU_COUNT && cpu_gdts[id].ready)
+    if (id < GDT_CPU_COUNT && cpu_gdts[id].ready) {
         cpu_gdts[id].tss.rsp0 = stack_top;
+        dnl_cpu_local_t *local = cpu_local_get(id);
+        if (local)
+            __atomic_store_n(&local->kernel_stack_top, stack_top, __ATOMIC_RELEASE);
+    }
 }
