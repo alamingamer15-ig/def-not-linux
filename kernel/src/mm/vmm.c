@@ -13,6 +13,8 @@
 #define PAGE_NX (1ull << 63)
 #define PAGE_OWNED (1ull << 9)
 #define USER_SHARED_PDPT_ENTRIES 4u
+#define DNL_VM_SPACE_DESTROYING 0x80000000u
+#define DNL_VM_SPACE_REF_MASK 0x7fffffffu
 
 extern uint64_t page_map_level4[];
 
@@ -242,13 +244,35 @@ static uint64_t translate_root(uint64_t *root, uint64_t address) {
     return (pt[d] & PAGE_MASK) | (address & 0xfffull);
 }
 
+static int address_space_get(dnl_address_space_t *space) {
+    uint32_t state = __atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE);
+    for (;;) {
+        if ((state & DNL_VM_SPACE_DESTROYING) ||
+            (state & DNL_VM_SPACE_REF_MASK) == DNL_VM_SPACE_REF_MASK)
+            return -1;
+        if (__atomic_compare_exchange_n(&space->reserved, &state, state + 1u,
+                                        0, __ATOMIC_ACQ_REL,
+                                        __ATOMIC_ACQUIRE))
+            return 0;
+    }
+}
+
+static void address_space_put(dnl_address_space_t *space) {
+    if (space)
+        __atomic_fetch_sub(&space->reserved, 1u, __ATOMIC_RELEASE);
+}
+
 static void activate_kernel_locked(uint32_t cpu) {
+    dnl_address_space_t *previous = cpu < DNL_MAX_CPUS
+        ? __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) : 0;
     if (root_table) {
         const uint64_t physical = (uint64_t)(uintptr_t)root_table;
         __asm__ volatile("mov %0, %%cr3" : : "r"(physical) : "memory");
     }
     if (cpu < DNL_MAX_CPUS)
         __atomic_store_n(&active_spaces[cpu], 0, __ATOMIC_RELEASE);
+    if (previous)
+        address_space_put(previous);
 }
 
 void vmm_init(void) {
@@ -383,7 +407,8 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
     const uint32_t cpu = cpu_local_current_id();
     dnl_address_space_t *active_space = cpu < DNL_MAX_CPUS
         ? __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) : 0;
-    if (!active_space || !active_space->root_physical || active_(__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) || !from_user ||
+    if (!active_space || !active_space->root_physical ||
+        (__atomic_load_n(&active_space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) || !from_user ||
         !(error_code & 0x04u) || (error_code & 0x01u) ||
         (error_code & 0x08u) || address < DNL_USER_VIRTUAL_BASE ||
         address >= DNL_USER_VIRTUAL_LIMIT)
@@ -553,23 +578,34 @@ int vmm_user_range_valid(const dnl_address_space_t *space,
     return result;
 }
 
-int vmm_address_space_activate(const dnl_address_space_t *space) {
-    if (!space)
+int vmm_address_space_activate(const dnl_address_space_t *constant_space) {
+    if (!constant_space)
         return -1;
-    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!space->root_physical || (__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) ||
-        (space->root_physical & (DNL_PAGE_SIZE - 1u))) {
-        dnl_spin_unlock_irqrestore(&vmm_lock, flags);
+    const uint32_t cpu = cpu_local_current_id();
+    if (cpu >= DNL_MAX_CPUS)
+        return -1;
+
+    dnl_address_space_t *space = (dnl_address_space_t *)constant_space;
+    if (address_space_get(space) != 0)
+        return -1;
+    const uint64_t physical =
+        __atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE);
+    if (!physical) {
+        address_space_put(space);
         return -1;
     }
-    const uint64_t physical = space->root_physical;
-    const uint32_t cpu = cpu_local_current_id();
+
+    dnl_address_space_t *previous =
+        __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE);
     __asm__ volatile("mov %0, %%cr3" : : "r"(physical) : "memory");
-    if (cpu < DNL_MAX_CPUS)
-        __atomic_store_n(&active_spaces[cpu], (dnl_address_space_t *)space,
-                         __ATOMIC_RELEASE);
-    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
+    __atomic_store_n(&active_spaces[cpu], space, __ATOMIC_RELEASE);
+    if (previous)
+        address_space_put(previous);
     return 0;
+}
+
+void vmm_activate_kernel(void) {
+    activate_kernel_locked(cpu_local_current_id());
 }
 
 void vmm_activate_kernel(void) {
@@ -588,7 +624,7 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
         return;
     }
     /* Prevent any new CPU from activating this address space while it drains. */
-    space->reserved = 1u;
+    __atomic_fetch_or(&space->reserved, DNL_VM_SPACE_DESTROYING, __ATOMIC_ACQ_REL);
     const uint32_t self = cpu_local_current_id();
     if (read_cr3() == space->root_physical ||
         (self < DNL_MAX_CPUS &&
@@ -606,21 +642,12 @@ void vmm_address_space_destroy(dnl_address_space_t *space) {
             (void)lapic_send_ipi(local->apic_id, 0xf1u);
     }
 
-    for (;;) {
-        int active_remote = 0;
-        for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
-            if (cpu != self &&
-                __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) == space) {
-                active_remote = 1;
-                break;
-            }
-        if (!active_remote)
-            break;
+    while ((__atomic_load_n(&space->reserved, __ATOMIC_ACQUIRE) &
+            DNL_VM_SPACE_REF_MASK) != 0)
         __asm__ volatile("pause");
-    }
 
     flags = dnl_spin_lock_irqsave(&vmm_lock);
-    /* Activation is blocked by the destroy bit; all references must drain. */
+    /* Activation is blocked by the destroy bit; all references have drained. */
     for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu) {
         if (__atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) == space) {
             dnl_spin_unlock_irqrestore(&vmm_lock, flags);
