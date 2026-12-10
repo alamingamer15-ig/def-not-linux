@@ -252,7 +252,7 @@ static int arena_allocate(uint32_t pages, uint64_t alignment,
         uint64_t physical = pmm_alloc_page();
         if (!physical) break;
         arena_physical[first_found + mapped] = physical;
-        if (vmm_map_page(address_found + (uint64_t)mapped * KMOD_PAGE_SIZE,
+        if (vmm_remap_page(address_found + (uint64_t)mapped * KMOD_PAGE_SIZE,
                          physical, DNL_VM_PRESENT | DNL_VM_WRITABLE) != 0) {
             (void)pmm_free_page(physical);
             arena_physical[first_found + mapped] = 0;
