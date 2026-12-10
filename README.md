@@ -105,27 +105,27 @@ SMP is currently an x86_64 feature; i686 and AArch64 are not yet SMP-equivalent.
 
 ### Linux x86_64 syscall module
 
-The syscall handlers live under `kernel/src/modules/syscall/`; the x86-64
-entry/CPU setup remains architecture-specific. Implemented calls use Linux
-x86-64 syscall numbers:
+The syscall handlers live under kernel/src/modules/syscall/; the x86-64
+entry/CPU setup remains architecture-specific. DNX currently documents a
+60-entry Linux x86-64 syscall target set. **22 handlers are implemented**;
+exit is an explicit unsupported case, and the other 37 catalogued calls
+remain unimplemented. Defining a syscall number does not imply that its
+handler is available.
 
-- `read` (0) and `write` (1): initial COM1 serial-console backend.
-- `nanosleep` (35): scheduler-tick sleep at 100 Hz; signal interruption and
-  remaining-time reporting are not implemented.
-- `sched_yield` (24), `getpid` (39), `uname` (63), `getppid` (110),
-  and `gettid` (186).
-- `clock_gettime` (228): `CLOCK_MONOTONIC` only, based on the 100 Hz
-  scheduler tick counter; no realtime clock is available.
-- `getcpu` (309): reports the current logical CPU and NUMA node 0.
-- `exit_group` (231): terminates the process and defers address-space/handle
-  cleanup until the parent reaps it.
+Implemented calls: read (0), write (1), open (2), close (3), stat (4),
+fstat (5), lstat (6), lseek (8), sched_yield (24), nanosleep (35),
+getpid (39), uname (63), mkdir (83), rmdir (84), creat (85), unlink (87),
+getppid (110), gettid (186), getdents64 (217), clock_gettime (228),
+exit_group (231), and getcpu (309).
 
-`exit` (60) remains unavailable because Linux semantics terminate only the
-calling thread. UID/GID calls await a real credentials model. The current
-`read`/`write` implementation is not a complete TTY or file-descriptor/VFS
-implementation. `open` (2) and `close` (3) await the VFS; `mmap` (9),
-`munmap` (11), and `brk` (12) await complete compatible mapping and heap
-management. Unsupported syscall numbers return `-ENOSYS` (`-38`).
+The current implementations have limitations: console I/O uses COM1,
+clock_gettime supports CLOCK_MONOTONIC only, nanosleep uses the 100 Hz
+scheduler tick, and the VFS is RAM-only. Unsupported calls return
+-ENOSYS (-38). UID/GID calls await a credentials model; exit awaits
+per-thread termination semantics.
+
+See [docs/syscalls.md](docs/syscalls.md) for the complete 60-entry inventory,
+Linux syscall numbers, implementation statuses, and current limitations.
 
 ### Virtual filesystem and RAM filesystem
 
