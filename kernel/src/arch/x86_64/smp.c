@@ -4,6 +4,7 @@
 #include "arch/x86_64/gdt.h"
 #include "arch/x86_64/interrupts.h"
 #include "cpu/local.h"
+#include "sched/task.h"
 #include <stddef.h>
 
 #define AP_TRAMPOLINE_ADDRESS 0x8000u
@@ -121,7 +122,7 @@ void smp_ap_entry(uint32_t logical_id, uint64_t stack_top) {
         for (;;) __asm__ volatile("cli; hlt");
     if (cpu_local_mark_online(logical_id) != 0)
         for (;;) __asm__ volatile("cli; hlt");
-    for (;;) __asm__ volatile("sti; hlt" ::: "memory");
+    scheduler_ap_idle();
 }
 
 uint32_t smp_online_count(void) {

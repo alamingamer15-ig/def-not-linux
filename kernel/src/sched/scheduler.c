@@ -243,8 +243,8 @@ void scheduler_tick(void) {
     dnl_task_t *current = current_tasks[cpu];
     if (current && current->state == DNL_TASK_RUNNING)
         current->state = DNL_TASK_READY;
-    switch_from_current(cpu, flags);
     request_reschedule_all();
+    switch_from_current(cpu, flags);
 }
 
 int scheduler_block_current(void) {

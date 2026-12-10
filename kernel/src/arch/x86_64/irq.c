@@ -2,6 +2,7 @@
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/apic.h"
 #include "sched/task.h"
+#include "cpu/local.h"
 
 static dnl_irq_handler_t handlers[16];
 
@@ -11,7 +12,14 @@ void irq_register_handler(uint8_t irq, dnl_irq_handler_t handler) {
 }
 
 void irq_dispatch(const dnl_interrupt_frame_t *frame) {
-    if (!frame || frame->vector < 32u || frame->vector > 47u)
+    if (!frame)
+        return;
+    if (frame->vector == 0xf1u) {
+        lapic_eoi();
+        scheduler_yield();
+        return;
+    }
+    if (frame->vector < 32u || frame->vector > 47u)
         return;
 
     const uint8_t irq = (uint8_t)(frame->vector - 32u);

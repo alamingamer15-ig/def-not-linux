@@ -18,6 +18,7 @@ struct __attribute__((packed)) idt_pointer {
 extern void *isr_stub_table[48];
 extern void isr_default(void);
 extern void isr_spurious(void);
+extern void isr_reschedule(void);
 
 static struct idt_entry idt[256];
 
@@ -44,6 +45,7 @@ void interrupts_init(void) {
     }
 
     /* The APIC spurious vector must return without sending an EOI. */
+    idt_set_gate(0xf1u, (uintptr_t)isr_reschedule, 0);
     idt_set_gate(0xffu, (uintptr_t)isr_spurious, 0);
 
     interrupts_load();

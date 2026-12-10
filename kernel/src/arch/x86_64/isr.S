@@ -87,6 +87,13 @@ isr_default:
     pushq $48
     jmp isr_common
 
+.global isr_reschedule
+.type isr_reschedule, @function
+isr_reschedule:
+    pushq $0
+    pushq $241
+    jmp irq_common
+
 .global isr_spurious
 .type isr_spurious, @function
 isr_spurious:
