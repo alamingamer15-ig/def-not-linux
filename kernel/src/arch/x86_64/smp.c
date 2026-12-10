@@ -52,7 +52,8 @@ int smp_init(void) {
         return 0;
     }
     const uint32_t bsp_apic = cpu_local_current_apic_id();
-    const uint64_t cr3 = ({ uint64_t v; __asm__ volatile("mov %%cr3,%0":"=r"(v)); v; });
+    uint64_t cr3;
+    __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
     const size_t trampoline_size = (size_t)(ap_trampoline_end - ap_trampoline_start);
     if (!trampoline_size || trampoline_size > 0x1000u) return -1;
     copy_bytes((volatile uint8_t *)(uintptr_t)AP_TRAMPOLINE_ADDRESS,
