@@ -577,6 +577,48 @@ static void gpu_scheduler_self_test(void) {
         kernel_test_halt("GPU scheduler: priority queue test failed");
 }
 
+static volatile uint64_t smp_test_completed;
+static volatile uint64_t smp_cpu_hits[DNL_MAX_CPUS];
+
+static void smp_test_worker(void *argument) {
+    (void)argument;
+    const uint32_t cpu = scheduler_current_cpu_id();
+    if (cpu < DNL_MAX_CPUS)
+        __atomic_add_fetch(&smp_cpu_hits[cpu], 1u, __ATOMIC_RELAXED);
+    __atomic_add_fetch(&smp_test_completed, 1u, __ATOMIC_RELEASE);
+}
+
+static void smp_scheduler_self_test(void) {
+    const uint64_t mask = cpu_local_online_mask();
+    const uint32_t count = cpu_local_online_count();
+    if (count < 2u) {
+        serial_write("SMP scheduler: skipped (only one CPU online)\n");
+        return;
+    }
+    smp_test_completed = 0;
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        smp_cpu_hits[cpu] = 0;
+    for (uint32_t i = 0; i < count; ++i)
+        if (scheduler_create_task(smp_test_worker, 0,
+                DNL_TASK_PRIORITY_NORMAL, mask) < 0)
+            kernel_test_halt("SMP scheduler: task creation failed");
+
+    const uint64_t start = pit_get_ticks();
+    while (__atomic_load_n(&smp_test_completed, __ATOMIC_ACQUIRE) < count &&
+           pit_get_ticks() - start < 1000u)
+        __asm__ volatile("hlt");
+    if (__atomic_load_n(&smp_test_completed, __ATOMIC_ACQUIRE) != count)
+        kernel_test_halt("SMP scheduler: tasks did not complete");
+    for (uint32_t cpu = 0; cpu < DNL_MAX_CPUS; ++cpu)
+        if ((mask & (1ull << cpu)) &&
+            __atomic_load_n(&smp_cpu_hits[cpu], __ATOMIC_ACQUIRE) == 0)
+            kernel_test_halt("SMP scheduler: an online CPU did not execute work");
+
+    while (scheduler_reaped_count() < scheduler_task_count())
+        __asm__ volatile("hlt");
+    serial_write("SMP scheduler: parallel task execution on every online CPU passed\n");
+}
+
 static _Noreturn void kernel_test_halt(const char *reason) {
     serial_write(reason);
     serial_write("\nKERNEL TEST FAILED\n");
@@ -763,6 +805,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     if (scheduler_reaped_count() != scheduler_task_count())
         kernel_test_halt("Scheduler: terminated task stack leak detected");
     serial_write("Scheduler: terminated task stacks reclaimed\n");
+    smp_scheduler_self_test();
     __asm__ volatile("cli" ::: "memory");
     serial_write("PIT: 100 ticks reached\n");
     serial_write("Hardware IRQs: working\nMemory management: working\n");
