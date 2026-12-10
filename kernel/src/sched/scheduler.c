@@ -389,6 +389,42 @@ uint64_t scheduler_task_count(void) { return __atomic_load_n(&created_count, __A
 uint64_t scheduler_completed_count(void) { return __atomic_load_n(&completed_count, __ATOMIC_ACQUIRE); }
 uint64_t scheduler_reaped_count(void) { return __atomic_load_n(&reaped_count, __ATOMIC_ACQUIRE); }
 
+int scheduler_set_affinity(uint64_t task_id, uint64_t affinity) {
+    if (!task_id || !affinity)
+        return -1;
+    const uint64_t eligible = affinity & cpu_local_online_mask();
+    if (!eligible)
+        return -1;
+    const int target = cpu_scheduler_choose(eligible);
+    if (target < 0 || target >= (int)DNL_MAX_CPUS)
+        return -1;
+
+    const uint64_t flags = irq_save();
+    lock_scheduler();
+    for (uint32_t i = 0; i < DNL_TASK_MAX; ++i) {
+        dnl_task_t *task = &tasks[i];
+        if (task->id != task_id)
+            continue;
+        if (task->state != DNL_TASK_READY &&
+            task->state != DNL_TASK_BLOCKED) {
+            unlock_scheduler();
+            irq_restore(flags);
+            return -1;
+        }
+        const uint32_t old_cpu = task->cpu_id;
+        task->affinity = eligible;
+        task->cpu_id = (uint8_t)target;
+        unlock_scheduler();
+        irq_restore(flags);
+        request_reschedule(old_cpu);
+        request_reschedule((uint32_t)target);
+        return 0;
+    }
+    unlock_scheduler();
+    irq_restore(flags);
+    return -1;
+}
+
 int scheduler_configure_task(uint64_t task_id, dnl_address_space_t *space,
                              uint64_t kernel_stack_top) {
     if (!task_id || !kernel_stack_top || (kernel_stack_top & 0x0full) ||
