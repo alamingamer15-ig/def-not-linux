@@ -153,8 +153,8 @@ int queue_work(struct workqueue_struct *queue, struct work_struct *work) {
 }
 
 int schedule_work(struct work_struct *work) {
-    if (!__atomic_load_n(&system_workqueue_ready, __ATOMIC_ACQUIRE) &&
-        dnl_workqueue_init() != 0)
+    /* Worker creation is process/boot-context work, never an IRQ-side action. */
+    if (!__atomic_load_n(&system_workqueue_ready, __ATOMIC_ACQUIRE))
         return 0;
     return queue_work(&system_workqueue, work);
 }
