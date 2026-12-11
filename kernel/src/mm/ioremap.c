@@ -1,5 +1,6 @@
 #include "mm/ioremap.h"
 #include "mm/vmm.h"
+#include "mm/pmm.h"
 #include "sync/spinlock.h"
 
 #define IOREMAP_BASE 0xffffc90000000000ull
@@ -55,6 +56,8 @@ void *dnl_ioremap(uint64_t physical_address, size_t length) {
     if ((uint64_t)length > UINT64_MAX - page_offset)
         return 0;
     const uint64_t span = page_offset + (uint64_t)length;
+    if (span > UINT64_MAX - (DNL_PAGE_SIZE - 1u))
+        return 0;
     const uint64_t pages64 = (span + DNL_PAGE_SIZE - 1u) / DNL_PAGE_SIZE;
     if (!pages64 || pages64 > IOREMAP_MAX_PAGES_PER_MAPPING)
         return 0;
