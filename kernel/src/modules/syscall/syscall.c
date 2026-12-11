@@ -66,7 +66,8 @@ static int64_t linux_sys_newfstatat(uint64_t dirfd,uint64_t user_path,uint64_t u
  r=dnl_vfs_statat(process_current_pid(),(int)dirfd,path,flags,&status);if(r)return r;
  return copy_to_user(space,user_stat,&status,sizeof(status))?-14:0;
 }
-\ntypedef struct { uint64_t current, maximum; } linux_rlimit_t;
+
+typedef struct { uint64_t current, maximum; } linux_rlimit_t;
 #define LINUX_RLIMIT_NOFILE 7u
 #define DNL_PROCESS_FD_LIMIT 32ull
 
