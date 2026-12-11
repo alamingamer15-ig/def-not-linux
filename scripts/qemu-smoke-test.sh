@@ -14,6 +14,7 @@ run_test() {
         "[BOOT] 16550 UART driver initialized; ttyS0 registered"
         "[INPUT] polling PS/2 keyboard registered as keyboard0"
         "Linux IRQ API: shared/exclusive request, free and synchronization passed"
+        "Linux spinlock API: init, lock, trylock and IRQ-save passed"
         "Status: READY"
         "Page fault: demand-zero mapping recovered"
         "ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed"
