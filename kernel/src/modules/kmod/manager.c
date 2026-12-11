@@ -508,6 +508,12 @@ static int module_apply_parameters(const module_t *module,
     if (!parameters || !parameters[0]) return 0;
     size_t parameter_length = text_length(parameters, 256u);
     if (parameter_length == 256u) return -1;
+    size_t first_nonspace = 0;
+    while (first_nonspace < parameter_length &&
+           (parameters[first_nonspace] == ' ' ||
+            parameters[first_nonspace] == '\t'))
+        ++first_nonspace;
+    if (first_nonspace == parameter_length) return 0;
     const elf64_section_t *parameter_section = 0;
     uint32_t parameter_section_index = 0;
     for (uint16_t i = 0; i < section_count; ++i) {
