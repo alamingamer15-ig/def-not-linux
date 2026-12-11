@@ -1,4 +1,5 @@
 #include "modules/kmod.h"
+#include "compat/linux/version.h"
 #include "mm/pmm.h"
 #include "mm/vmm.h"
 #include "mm/heap.h"
@@ -800,9 +801,13 @@ static int module_load_image(module_t *module, const void *module_image,
               sizeof(info.version) - 1u);
     text_copy(module->vermagic, sizeof(module->vermagic), info.vermagic,
               sizeof(info.vermagic) - 1u);
+    /*
+     * Module ABI is configuration-specific. Accept only the exact release,
+     * SMP, unload and architecture profile this kernel currently implements.
+     * In particular, PREEMPT and MODVERSIONS profiles are not silently mixed.
+     */
     if (!module->name[0] ||
-        (module->vermagic[0] &&
-         !(module->vermagic[0] == '7' && module->vermagic[1] == '.')))
+        !text_equal(module->vermagic, DNL_LINUX_COMPAT_VERMAGIC))
         return -1;
     if (parse_dependencies(module, info.depends) != 0)
         return -1;
