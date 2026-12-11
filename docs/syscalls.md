@@ -9,14 +9,14 @@ target. A number in the ABI header is not proof that a handler exists.
 | Measure | Count |
 |---|---:|
 | Syscalls in the documented target set | **60** |
-| Implemented syscall handlers | **29** |
+| Implemented syscall handlers | **34** |
 | Explicitly present but unsupported (exit) | **1** |
-| Not implemented yet | **30** |
+| Not implemented yet | **25** |
 
 Unsupported calls return -ENOSYS (-38). Do not treat a catalog entry
 as available until its status changes to implemented and its behavior is tested.
 
-## Implemented now (29)
+## Implemented now (34)
 
 | Syscall | Number | Current behavior / limitation |
 |---|---:|---|
@@ -25,8 +25,8 @@ as available until its status changes to implemented and its behavior is tested.
 | open | 2 | Opens a path through the RAM VFS. |
 | close | 3 | Closes a process VFS descriptor. |
 | stat | 4 | Gets path metadata using the current RAM VFS stat layout. |
-| fstat | 5 | Gets descriptor metadata. |
-| access | 21 | Supports F_OK existence checks; R_OK/W_OK/X_OK return EACCES because file permissions are not implemented. |
+| fstat | 5 | Gets descriptor metadata. |\n| chmod | 90 | Updates inode permission/special bits in the RAM VFS; no ownership/capability enforcement yet. |\n| fchmod | 91 | Updates mode through an open descriptor. |\n| umask | 95 | Maintains a per-process creation mask, applied to new files and directories. |
+| access | 21 | Supports F_OK existence checks; R_OK/W_OK/X_OK return EACCES because permission enforcement is not implemented; chmod currently updates metadata only. |
 | lstat | 6 | Same as stat; no symlink support exists yet. |
 | lseek | 8 | Seeks within a VFS descriptor. |
 | sched_yield | 24 | Yields the current task to the scheduler. |
@@ -89,8 +89,8 @@ VFS is RAM-only with limited descriptor semantics.
 | time | 201 | Not implemented |
 | futex | 202 | Not implemented |
 | set_tid_address | 218 | Not implemented |
-| openat | 257 | Not implemented |
-| newfstatat | 262 | Not implemented |
+| openat | 257 | Not implemented |\n| fchmodat | 268 | Implemented for AT_FDCWD paths; directory-FD-relative lookup is not supported. |
+| newfstatat | 262 | Implemented; supports AT_FDCWD and AT_EMPTY_PATH on descriptors, with no symlink support. |
 
 
 ## Source locations
