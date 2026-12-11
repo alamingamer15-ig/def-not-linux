@@ -568,14 +568,12 @@ int vmm_debug_current_space(uintptr_t *space_pointer,
                             uint64_t *root_physical) {
     const uint32_t cpu = cpu_local_current_id();
     if (cpu >= DNL_MAX_CPUS) return -1;
-    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
     dnl_address_space_t *space =
         __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE);
     if (space_pointer) *space_pointer = (uintptr_t)space;
     if (root_physical)
         *root_physical = space
             ? __atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE) : 0;
-    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
     return 0;
 }
 
