@@ -9,6 +9,10 @@ static dnl_pci_device_t devices[DNL_PCI_MAX_DEVICES];
 static uint32_t device_count;
 static uint32_t initialized;
 static dnl_spinlock_t config_lock = DNL_SPINLOCK_INITIALIZER;
+#define DNL_PCI_MAX_DRIVERS 16u
+static dnl_pci_driver_t *drivers[DNL_PCI_MAX_DRIVERS];
+static uint32_t driver_count;
+static dnl_spinlock_t driver_lock = DNL_SPINLOCK_INITIALIZER;
 
 static inline void outl(uint16_t port, uint32_t value) {
     __asm__ volatile("outl %0, %1" : : "a"(value), "Nd"(port));
@@ -123,6 +127,9 @@ static int append_device(uint8_t bus, uint8_t device, uint8_t function) {
     out->header_type = (uint8_t)(header_reg >> 16);
     out->interrupt_line = (uint8_t)interrupt_reg;
     out->interrupt_pin = (uint8_t)(interrupt_reg >> 8);
+    out->driver = 0;
+    out->driver_data = 0;
+    out->binding = 0;
 
     const uint32_t bar_count = (out->header_type & 0x7fu) == 0u ? 6u :
                                (out->header_type & 0x7fu) == 1u ? 2u : 0u;
@@ -170,5 +177,171 @@ int dnl_pci_device_get(uint32_t index, dnl_pci_device_t *out) {
     if (!out || !__atomic_load_n(&initialized, __ATOMIC_ACQUIRE) ||
         index >= device_count) return -1;
     *out = devices[index];
+    return 0;
+}
+
+
+int dnl_pci_bar_decode(const dnl_pci_device_t *device, uint32_t index,
+                      dnl_pci_bar_t *out) {
+    if (!device || !out || index >= DNL_PCI_BAR_COUNT)
+        return -1;
+
+    out->type = DNL_PCI_BAR_NONE;
+    out->base = 0;
+    out->prefetchable = 0;
+    out->valid = 0;
+
+    const uint32_t raw = device->bars[index];
+    if (!raw) {
+        out->valid = 1;
+        return 0;
+    }
+
+    if (raw & 1u) {
+        out->type = DNL_PCI_BAR_IO;
+        out->base = (uint64_t)(raw & ~3u);
+        out->valid = 1;
+        return 0;
+    }
+
+    const uint32_t memory_type = (raw >> 1) & 3u;
+    out->prefetchable = (uint8_t)((raw >> 3) & 1u);
+    if (memory_type == 3u)
+        return -1;
+
+    if (memory_type == 2u) {
+        if (index + 1u >= DNL_PCI_BAR_COUNT)
+            return -1;
+        out->type = DNL_PCI_BAR_MEMORY64;
+        out->base = ((uint64_t)device->bars[index + 1u] << 32) |
+                    (uint64_t)(raw & ~0x0fu);
+    } else {
+        out->type = DNL_PCI_BAR_MEMORY32;
+        out->base = (uint64_t)(raw & ~0x0fu);
+    }
+
+    out->valid = 1;
+    return 0;
+}
+
+static int pci_id_matches(const dnl_pci_device_t *device,
+                          const dnl_pci_device_id_t *id) {
+    if (id->vendor != DNL_PCI_ANY_ID && id->vendor != device->vendor_id)
+        return 0;
+    if (id->device != DNL_PCI_ANY_ID && id->device != device->device_id)
+        return 0;
+    if (((device->class_code ^ id->class_code) & id->class_mask) != 0u)
+        return 0;
+    return 1;
+}
+
+static int pci_driver_matches(const dnl_pci_driver_t *driver,
+                              const dnl_pci_device_t *device) {
+    for (uint32_t i = 0; i < driver->id_count; ++i)
+        if (pci_id_matches(device, &driver->id_table[i]))
+            return 1;
+    return 0;
+}
+
+int dnl_pci_bind_all(void) {
+    if (!__atomic_load_n(&initialized, __ATOMIC_ACQUIRE))
+        return 0;
+
+    for (uint32_t n = 0; n < device_count; ++n) {
+        dnl_pci_device_t *device = &devices[n];
+        uint64_t flags = dnl_spin_lock_irqsave(&driver_lock);
+        if (device->driver || device->binding) {
+            dnl_spin_unlock_irqrestore(&driver_lock, flags);
+            continue;
+        }
+        device->binding = 1u;
+        dnl_spin_unlock_irqrestore(&driver_lock, flags);
+
+        int bound = 0;
+        for (uint32_t d = 0; d < driver_count; ++d) {
+            dnl_pci_driver_t *driver = drivers[d];
+            if (!driver || !pci_driver_matches(driver, device))
+                continue;
+            if (driver->probe(device) == 0) {
+                flags = dnl_spin_lock_irqsave(&driver_lock);
+                device->driver = driver;
+                device->binding = 0u;
+                dnl_spin_unlock_irqrestore(&driver_lock, flags);
+                bound = 1;
+                break;
+            }
+        }
+
+        if (!bound) {
+            flags = dnl_spin_lock_irqsave(&driver_lock);
+            device->binding = 0u;
+            dnl_spin_unlock_irqrestore(&driver_lock, flags);
+        }
+    }
+    return 0;
+}
+
+int dnl_pci_register_driver(dnl_pci_driver_t *driver) {
+    if (!driver || !driver->name || !driver->name[0] ||
+        !driver->id_table || !driver->id_count || !driver->probe)
+        return -1;
+
+    const uint64_t flags = dnl_spin_lock_irqsave(&driver_lock);
+    for (uint32_t i = 0; i < driver_count; ++i) {
+        if (drivers[i] == driver ||
+            (drivers[i] && drivers[i]->name == driver->name)) {
+            dnl_spin_unlock_irqrestore(&driver_lock, flags);
+            return -1;
+        }
+    }
+    if (driver_count >= DNL_PCI_MAX_DRIVERS) {
+        dnl_spin_unlock_irqrestore(&driver_lock, flags);
+        return -1;
+    }
+    drivers[driver_count++] = driver;
+    dnl_spin_unlock_irqrestore(&driver_lock, flags);
+    return dnl_pci_bind_all();
+}
+
+int dnl_pci_unregister_driver(dnl_pci_driver_t *driver) {
+    if (!driver)
+        return -1;
+
+    uint64_t flags = dnl_spin_lock_irqsave(&driver_lock);
+    uint32_t slot = DNL_PCI_MAX_DRIVERS;
+    for (uint32_t i = 0; i < driver_count; ++i) {
+        if (drivers[i] == driver) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == DNL_PCI_MAX_DRIVERS) {
+        dnl_spin_unlock_irqrestore(&driver_lock, flags);
+        return -1;
+    }
+    for (uint32_t i = slot; i + 1u < driver_count; ++i)
+        drivers[i] = drivers[i + 1u];
+    drivers[--driver_count] = 0;
+    dnl_spin_unlock_irqrestore(&driver_lock, flags);
+
+    for (uint32_t i = 0; i < device_count; ++i) {
+        dnl_pci_device_t *device = &devices[i];
+        flags = dnl_spin_lock_irqsave(&driver_lock);
+        if (device->driver != driver) {
+            dnl_spin_unlock_irqrestore(&driver_lock, flags);
+            continue;
+        }
+        device->binding = 1u;
+        dnl_spin_unlock_irqrestore(&driver_lock, flags);
+
+        if (driver->remove)
+            driver->remove(device);
+
+        flags = dnl_spin_lock_irqsave(&driver_lock);
+        device->driver = 0;
+        device->driver_data = 0;
+        device->binding = 0u;
+        dnl_spin_unlock_irqrestore(&driver_lock, flags);
+    }
     return 0;
 }
