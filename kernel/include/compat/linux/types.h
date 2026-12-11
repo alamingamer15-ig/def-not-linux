@@ -1,6 +1,7 @@
 #ifndef DNL_COMPAT_LINUX_TYPES_H
 #define DNL_COMPAT_LINUX_TYPES_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -24,7 +25,10 @@ typedef int64_t __s64;
 
 typedef uint64_t phys_addr_t;
 typedef uint64_t resource_size_t;
+#ifndef DNL_LINUX_DMA_ADDR_T_DEFINED
+#define DNL_LINUX_DMA_ADDR_T_DEFINED
 typedef uint64_t dma_addr_t;
+#endif
 
 #define __user
 #define __kernel
