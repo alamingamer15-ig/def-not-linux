@@ -13,6 +13,7 @@
 #include "mm/dma.h"
 #include "arch/x86_64/pci.h"
 #include "compat/linux/pci.h"
+#include "compat/linux/workqueue.h"
 
 #define ELF64_SHF_WRITE 0x1ull
 #define ELF64_SHF_ALLOC 0x2ull
@@ -1335,6 +1336,16 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(pci_read_config_dword);
     EXPORT_KERNEL_SYMBOL(pci_write_config_word);
     EXPORT_KERNEL_SYMBOL(pci_write_config_dword);
+    EXPORT_KERNEL_SYMBOL(alloc_workqueue);
+    EXPORT_KERNEL_SYMBOL(create_singlethread_workqueue);
+    EXPORT_KERNEL_SYMBOL(destroy_workqueue);
+    EXPORT_KERNEL_SYMBOL(queue_work);
+    EXPORT_KERNEL_SYMBOL(schedule_work);
+    EXPORT_KERNEL_SYMBOL(flush_work);
+    EXPORT_KERNEL_SYMBOL(flush_workqueue);
+    EXPORT_KERNEL_SYMBOL(cancel_work_sync);
+    EXPORT_KERNEL_SYMBOL(work_pending);
+    EXPORT_KERNEL_SYMBOL(flush_scheduled_work);
 #undef EXPORT_KERNEL_SYMBOL
     return 0;
 }
