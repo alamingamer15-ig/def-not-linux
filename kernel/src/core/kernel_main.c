@@ -32,6 +32,7 @@
 #include "drivers/serial/uart16550.h"
 #include "drivers/input/ps2_keyboard.h"
 #include "compat/linux/interrupt.h"
+#include "compat/linux/spinlock.h"
 #include <stdint.h>
 
 static _Noreturn void kernel_test_halt(const char *reason);
@@ -349,6 +350,21 @@ static void kernel_backend_self_test(void) {
     dnl_spinlock_init(&spin);
     uint64_t irq_flags = dnl_spin_lock_irqsave(&spin);
     dnl_spin_unlock_irqrestore(&spin, irq_flags);
+
+    spinlock_t linux_spin;
+    unsigned long linux_irq_flags = 0;
+    spin_lock_init(&linux_spin);
+    spin_lock(&linux_spin);
+    if (!spin_is_locked(&linux_spin))
+        kernel_test_halt("Linux spinlock API: lock state failed");
+    spin_unlock(&linux_spin);
+    if (!spin_trylock(&linux_spin))
+        kernel_test_halt("Linux spinlock API: trylock failed");
+    spin_unlock(&linux_spin);
+    spin_lock_irqsave(&linux_spin, linux_irq_flags);
+    spin_unlock_irqrestore(&linux_spin, linux_irq_flags);
+    serial_write("Linux spinlock API: init, lock, trylock and IRQ-save passed\\n");
+
     dnl_rwlock_init(&rw);
     dnl_rwlock_read_lock(&rw);
     dnl_rwlock_read_unlock(&rw);
