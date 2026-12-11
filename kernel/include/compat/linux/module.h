@@ -19,6 +19,22 @@
 #define MODULE_FIRMWARE(value) MODULE_INFO(firmware, value)
 #define MODULE_DEVICE_TABLE(type, name)
 
+/*
+ * DNX module export records. The loader applies their ELF relocations before
+ * publishing them. These are deliberately DNX-scoped, not Linux __ksymtab
+ * binary-compatible records.
+ */
+struct dnl_module_export_record {
+    const char *name;
+    const void *address;
+};
+#define __DNL_EXPORT(symbol, section_name) \
+    static const struct dnl_module_export_record \
+    __DNL_JOIN(__dnl_export_, __COUNTER__) \
+    __attribute__((used, section(section_name))) = { #symbol, (const void *)&(symbol) }
+#define EXPORT_SYMBOL(symbol) __DNL_EXPORT(symbol, ".dnl_export")
+#define EXPORT_SYMBOL_GPL(symbol) __DNL_EXPORT(symbol, ".dnl_export_gpl")
+
 typedef int (*dnl_linux_module_init_fn)(void);
 typedef void (*dnl_linux_module_exit_fn)(void);
 
