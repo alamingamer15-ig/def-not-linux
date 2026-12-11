@@ -55,8 +55,10 @@ than being accepted with unresolved references.
 
 Not implemented yet:
 
-- Linux `__ksymtab` / `__kcrctab` binary compatibility; DNX currently uses its own
-  `EXPORT_SYMBOL` / `EXPORT_SYMBOL_GPL` record format.
+- Linux `__kcrctab` CRC-table compatibility and namespace imports. The loader now
+  recognizes the Linux 7.1+ x86-64 PREL32 `__ksymtab` records and parallel
+  `__kflagstab` GPL-only flags, and rejects non-empty export namespaces until
+  `MODULE_IMPORT_NS` support exists. The older split GPL tables are rejected.
 - Linux basic `__versions` records and extended `__version_ext_names` / `__version_ext_crcs` records are parsed with bounds and CRC checks. The kernel must still register matching CRCs for every imported symbol; current built-in exports have no generated CRC database, and module-provided `__kcrctab` / `__ksymtab` exports are not yet Linux-compatible.
 - Exact Linux `vermagic`/configuration equivalence is not implemented.
 - Module signatures, compressed modules, and extended ELF section features.
@@ -71,9 +73,10 @@ For modules built with `CONFIG_MODVERSIONS`, the loader parses Linux basic
 name) and extended `__version_ext_names` / `__version_ext_crcs` records. Every
 imported symbol must have a non-zero matching CRC registered through
 `dnl_kmod_export_symbol_crc()`; absent or mismatched CRCs reject the module.
-The built-in kernel export table does not yet have generated CRCs, so ordinary
-Linux modules with modversions enabled are expected to be rejected until that
-ABI table is generated from the exact DNX-exported kernel interfaces.
+The built-in kernel export table does not yet have generated CRCs, and the
+Linux `__kcrctab` format is not yet decoded. Linux modules with modversions
+enabled are therefore expected to be rejected until a matching CRC table is
+implemented and generated from the exact DNX-exported kernel interfaces.
 
 The current version-string check only recognizes a non-empty vermagic string
 beginning with `7.`; it is not proof of Linux 7.2 ABI compatibility. Modules
