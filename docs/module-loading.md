@@ -27,7 +27,8 @@ memory manager. It provides:
   reference to its provider and records an automatic dependency.
 - Module metadata, declared and symbol-derived dependency checks against
   already-loaded modules, init and exit callbacks, reference counting, and
-  unloading.
+  unloading. Exports are published only after successful initialization so a
+  concurrent loader cannot acquire an export from a provider still in LOADING.
 - Cleanup of allocated module pages when loading fails or a module unloads.
 
 The core loader accepts a resident image pointer in kernel memory.
@@ -55,12 +56,17 @@ than being accepted with unresolved references.
 
 Not implemented yet:
 
-- Linux `__kcrctab` CRC-table compatibility and namespace imports. The loader now
-  recognizes the Linux 7.1+ x86-64 PREL32 `__ksymtab` records and parallel
-  `__kflagstab` GPL-only flags, and rejects non-empty export namespaces until
-  `MODULE_IMPORT_NS` support exists. The older split GPL tables are rejected.
-- Linux basic `__versions` records and extended `__version_ext_names` / `__version_ext_crcs` records are parsed with bounds and CRC checks. The kernel must still register matching CRCs for every imported symbol; current built-in exports have no generated CRC database, and module-provided `__kcrctab` / `__ksymtab` exports are not yet Linux-compatible.
-- Exact Linux `vermagic`/configuration equivalence is not implemented.
+- Namespace imports and the older split GPL export tables. The loader recognizes
+  the Linux x86-64 PREL32 `__ksymtab` records, parallel `__kflagstab` GPL-only
+  flags, and relative `__kcrctab` CRC references. Non-empty namespaces and
+  legacy split GPL tables are rejected rather than misinterpreted.
+- Linux basic `__versions` records and extended `__version_ext_names` /
+  `__version_ext_crcs` records are parsed with bounds and CRC checks. The kernel
+  must still register matching CRCs for every imported symbol; current built-in
+  exports have no generated Linux `Module.symvers` CRC database.
+- Only the exact declared profile `7.2.0 SMP mod_unload x86_64` is accepted;
+  other release, architecture, PREEMPT, and MODVERSIONS vermagic profiles are
+  rejected. This is a strict DNX profile check, not proof of full Linux ABI equivalence.
 - Module signatures, compressed modules, and extended ELF section features.
 - Linux driver core, PCI enumeration/binding, IRQ registration, DMA APIs,
   workqueues, timers, and the broad Linux kernel API surface.
@@ -78,9 +84,10 @@ Linux `__kcrctab` format is not yet decoded. Linux modules with modversions
 enabled are therefore expected to be rejected until a matching CRC table is
 implemented and generated from the exact DNX-exported kernel interfaces.
 
-The current version-string check only recognizes a non-empty vermagic string
-beginning with `7.`; it is not proof of Linux 7.2 ABI compatibility. Modules
-execute with kernel privilege. Only load trusted module images.
+Module images execute with kernel privilege. The current CRC parser can check
+module-provided exports, but ordinary imports from the built-in kernel remain
+unavailable to MODVERSIONS modules until their exact CRCs are generated and
+registered. Only load trusted module images.
 
 ## Kernel API
 
