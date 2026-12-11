@@ -448,12 +448,14 @@ static int module_parameter_set(const dnl_module_param_record_t *record,
         if ((value_length == 1u &&
              (value[0] == '1' || value[0] == 'y' || value[0] == 'Y')) ||
             (value_length == 4u && parameter_slice_equals(value, value_length, "true")) ||
-            (value_length == 2u && parameter_slice_equals(value, value_length, "on")))
+            (value_length == 2u && parameter_slice_equals(value, value_length, "on")) ||
+            (value_length == 3u && parameter_slice_equals(value, value_length, "yes")))
             parsed = true;
         else if ((value_length == 1u &&
                   (value[0] == '0' || value[0] == 'n' || value[0] == 'N')) ||
                  (value_length == 5u && parameter_slice_equals(value, value_length, "false")) ||
-                 (value_length == 3u && parameter_slice_equals(value, value_length, "off")))
+                 (value_length == 3u && parameter_slice_equals(value, value_length, "off")) ||
+                 (value_length == 2u && parameter_slice_equals(value, value_length, "no")))
             parsed = false;
         else return -1;
         *(bool *)record->address = parsed;
