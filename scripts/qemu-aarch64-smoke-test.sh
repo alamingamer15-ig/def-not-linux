@@ -5,7 +5,7 @@ LOG="build/qemu-serial-aarch64.log"
 mkdir -p build
 set +e
 timeout --signal=TERM 8s qemu-system-aarch64 \
-  -machine virt -cpu cortex-a57 -m 256M -kernel "$IMAGE" \
+  -machine virt -cpu cortex-a57 -m 256M -nic none -kernel "$IMAGE" \
   -display none -monitor none -serial "file:$LOG" -no-reboot -no-shutdown
 status=$?
 set -e
