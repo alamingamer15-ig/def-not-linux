@@ -1,5 +1,6 @@
 #include "arch/x86_64/pci.h"
 #include "sync/spinlock.h"
+#include "mm/ioremap.h"
 
 #define PCI_CONFIG_ADDRESS 0x0cf8u
 #define PCI_CONFIG_DATA    0x0cfcu
@@ -380,6 +381,59 @@ int dnl_pci_bar_size(const dnl_pci_device_t *device, uint32_t index,
         return -1;
     *size = decoded_size;
     return 0;
+}
+
+
+int dnl_pci_enable_device(dnl_pci_device_t *device) {
+    if (!device) return -1;
+    uint16_t command;
+    if (dnl_pci_config_read16(device->bus, device->device,
+                              device->function, 0x04u, &command) != 0)
+        return -1;
+    uint16_t enable = command;
+    for (uint32_t i = 0; i < DNL_PCI_BAR_COUNT; ++i) {
+        dnl_pci_bar_t bar;
+        if (dnl_pci_bar_decode(device, i, &bar) != 0)
+            return -1;
+        if (!bar.valid || bar.type == DNL_PCI_BAR_NONE) continue;
+        if (bar.type == DNL_PCI_BAR_IO) enable |= 0x0001u;
+        else enable |= 0x0002u;
+        if (bar.type == DNL_PCI_BAR_MEMORY64) ++i;
+    }
+    return dnl_pci_config_write16(device->bus, device->device,
+                                  device->function, 0x04u, enable);
+}
+
+int dnl_pci_set_master(dnl_pci_device_t *device) {
+    if (!device) return -1;
+    uint16_t command;
+    if (dnl_pci_config_read16(device->bus, device->device,
+                              device->function, 0x04u, &command) != 0)
+        return -1;
+    return dnl_pci_config_write16(device->bus, device->device,
+                                  device->function, 0x04u,
+                                  (uint16_t)(command | 0x0004u));
+}
+
+void *dnl_pci_iomap(dnl_pci_device_t *device, uint32_t index,
+                    uint64_t max_length) {
+    dnl_pci_bar_t bar;
+    uint64_t size;
+    if (!device || dnl_pci_bar_decode(device, index, &bar) != 0 ||
+        !bar.valid || (bar.type != DNL_PCI_BAR_MEMORY32 &&
+                       bar.type != DNL_PCI_BAR_MEMORY64) ||
+        !bar.base || dnl_pci_bar_size(device, index, &size) != 0 ||
+        !size || (max_length && max_length > size) ||
+        (max_length && max_length > (uint64_t)SIZE_MAX))
+        return 0;
+    if (dnl_pci_enable_device(device) != 0)
+        return 0;
+    const size_t length = (size_t)(max_length ? max_length : size);
+    return dnl_ioremap(bar.base, length);
+}
+
+int dnl_pci_iounmap(void *mapping) {
+    return dnl_iounmap(mapping);
 }
 
 static int pci_id_matches(const dnl_pci_device_t *device,
