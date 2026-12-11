@@ -82,6 +82,13 @@ int dnl_pci_bar_decode(const dnl_pci_device_t *device, uint32_t index,
 /* Temporarily disables decode, probes the selected BAR mask, then restores it. */
 int dnl_pci_bar_size(const dnl_pci_device_t *device, uint32_t index,
                      uint64_t *size);
+/* Enable assigned I/O or memory decoding; bus mastering is explicit. */
+int dnl_pci_enable_device(dnl_pci_device_t *device);
+int dnl_pci_set_master(dnl_pci_device_t *device);
+/* Map an assigned memory BAR. max_length==0 maps the complete BAR. */
+void *dnl_pci_iomap(dnl_pci_device_t *device, uint32_t bar,
+                    uint64_t max_length);
+int dnl_pci_iounmap(void *mapping);
 
 /* Fixed-capacity PCI driver core. Probe/remove callbacks run without locks. */
 int dnl_pci_register_driver(dnl_pci_driver_t *driver);
