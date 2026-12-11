@@ -41,7 +41,8 @@ This is an early DNX module ABI, **not general Linux driver compatibility**.
 Only symbols explicitly exported by DNX are available to modules. Linux
 drivers importing unavailable Linux kernel APIs are rejected. Linux module
 symbol exports, full `__versions` CRC validation, signatures, the Linux
-driver core, PCI/IRQ/DMA/workqueue APIs, and userspace `insmod`/`modprobe`
+driver core, PCI/DMA/workqueue APIs, and advanced IRQ features (IRQ domains,
+threaded IRQs, MSI/MSI-X and affinity), and userspace `insmod`/`modprobe`
 interfaces remain unimplemented. `finit_module` (313) and module capability
 checks are also pending; all current userspace processes still run with UID/GID
 0, so module loading is only appropriate in trusted test environments.
