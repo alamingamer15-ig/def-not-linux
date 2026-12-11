@@ -119,7 +119,7 @@ These Linux x86-64 syscall numbers are implemented separately from the original
 |---|---:|---|
 | init_module | 175 | Copies an ELF module image from user memory and loads it through the DNX module manager. Image size is limited to 512 KiB; non-empty module parameter strings are unsupported. |
 | delete_module | 176 | Unloads a named module when its reference count is zero. Only flags == 0 is supported. |
-| finit_module | 313 | Not implemented; filesystem-backed module loading awaits the storage and VFS work. |
+| finit_module | 313 | Reads a module image from an open regular VFS descriptor, restores its original offset, then loads it. Flags must be 0 and module parameters must be empty; the current RAM VFS file-size limit is 4 KiB. |
 
 **Security limitation:** DNX does not yet implement Linux capabilities or a
 complete credentials model. All current userspace processes use UID/GID 0.
