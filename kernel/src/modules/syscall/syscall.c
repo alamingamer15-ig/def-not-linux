@@ -161,10 +161,30 @@ static int64_t linux_sys_nanosleep(uint64_t user_request, uint64_t user_remainin
     return scheduler_sleep_ticks(ticks) == 0 ? 0 : -4;
 }
 
+#define LINUX_MODULE_PARAMS_MAX 256u
+
+static int copy_module_parameters(dnl_address_space_t *space,
+                                  uint64_t user_parameters,
+                                  char output[LINUX_MODULE_PARAMS_MAX]) {
+    if (!space || !output) return -14;
+    if (!user_parameters) {
+        output[0] = '\\0';
+        return 0;
+    }
+    if (user_parameters > UINT64_MAX - LINUX_MODULE_PARAMS_MAX)
+        return -14;
+    for (size_t i = 0; i < LINUX_MODULE_PARAMS_MAX; ++i) {
+        if (copy_from_user(space, &output[i], user_parameters + i, 1u) != 0)
+            return -14;
+        if (!output[i]) return 0;
+    }
+    output[LINUX_MODULE_PARAMS_MAX - 1u] = '\\0';
+    return -7; /* -E2BIG */
+}
+
 static int64_t linux_sys_init_module(uint64_t user_image,
                                       uint64_t image_size,
                                       uint64_t user_parameters) {
-    /* The current kernel has no module-parameter parser or capability model. */
     if (!user_image || !image_size || image_size > 512u * 1024u)
         return -22;
     dnl_address_space_t *space =
@@ -172,13 +192,10 @@ static int64_t linux_sys_init_module(uint64_t user_image,
     if (!space || user_image > UINT64_MAX - image_size ||
         vmm_user_range_valid(space, user_image, image_size, 0))
         return -14;
-    if (user_parameters) {
-        char first = 0;
-        if (copy_from_user(space, &first, user_parameters, 1u))
-            return -14;
-        if (first)
-            return -38;
-    }
+    char parameters[LINUX_MODULE_PARAMS_MAX];
+    const int parameter_result =
+        copy_module_parameters(space, user_parameters, parameters);
+    if (parameter_result) return parameter_result;
     void *image = kmalloc((size_t)image_size);
     if (!image)
         return -12;
@@ -186,7 +203,7 @@ static int64_t linux_sys_init_module(uint64_t user_image,
         (void)kfree(image);
         return -14;
     }
-    const int result = dnl_kmod_load(image, (size_t)image_size, 0, 0);
+    const int result = dnl_kmod_load_with_params(image, (size_t)image_size,\n                                                   parameters, 0, 0);
     (void)kfree(image);
     return result == 0 ? 0 : -8; /* -ENOEXEC */
 }
@@ -212,13 +229,10 @@ static int64_t linux_sys_finit_module(uint64_t fd, uint64_t user_parameters,
     if (!space)
         return -14;
 
-    if (user_parameters) {
-        char first = 0;
-        if (copy_from_user(space, &first, user_parameters, 1u) != 0)
-            return -14;
-        if (first)
-            return -38;
-    }
+    char parameters[LINUX_MODULE_PARAMS_MAX];
+    const int parameter_result =
+        copy_module_parameters(space, user_parameters, parameters);
+    if (parameter_result) return parameter_result;
 
     const uint64_t pid = process_current_pid();
     dnl_linux_stat_t status;
@@ -268,7 +282,7 @@ static int64_t linux_sys_finit_module(uint64_t fd, uint64_t user_parameters,
     if (restore < 0 && result == 0)
         result = (int)restore;
     if (done == image_size && result == 0)
-        result = dnl_kmod_load(image, image_size, 0, 0) == 0 ? 0 : -8;
+        result = dnl_kmod_load_with_params(image, image_size, parameters, 0, 0) == 0 ? 0 : -8;
 
     (void)kfree(image);
     return result;
