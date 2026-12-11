@@ -324,6 +324,60 @@ static void irq_registration_self_test(void) {
     serial_write("Linux IRQ API: shared/exclusive request, free and synchronization passed\n");
 }
 
+static uint32_t pci_test_probe_count;
+static uint32_t pci_test_remove_count;
+static int pci_test_probe(dnl_pci_device_t *device) {
+    if (!device || device->driver_data)
+        return -1;
+    device->driver_data = &pci_test_probe_count;
+    ++pci_test_probe_count;
+    return 0;
+}
+static void pci_test_remove(dnl_pci_device_t *device) {
+    if (device && device->driver_data == &pci_test_probe_count)
+        ++pci_test_remove_count;
+}
+static const dnl_pci_device_id_t pci_test_ids[] = {
+    { DNL_PCI_ANY_ID, DNL_PCI_ANY_ID, 0u, 0u }
+};
+static dnl_pci_driver_t pci_test_driver = {
+    "dnl-pci-selftest", pci_test_ids, 1u,
+    pci_test_probe, pci_test_remove
+};
+static void pci_driver_self_test(void) {
+    dnl_pci_device_t synthetic = {0};
+    dnl_pci_bar_t bar;
+    synthetic.bars[0] = 0x1234500cu;
+    synthetic.bars[1] = 0x00000001u;
+    if (dnl_pci_bar_decode(&synthetic, 0u, &bar) != 0 ||
+        !bar.valid || bar.type != DNL_PCI_BAR_MEMORY64 ||
+        !bar.prefetchable || bar.base != 0x0000000112345000ull)
+        kernel_test_halt("PCI: 64-bit BAR decoding failed");
+    synthetic.bars[0] = 0x0000c001u;
+    if (dnl_pci_bar_decode(&synthetic, 0u, &bar) != 0 ||
+        bar.type != DNL_PCI_BAR_IO || bar.base != 0x0000c000ull)
+        kernel_test_halt("PCI: I/O BAR decoding failed");
+
+    const uint32_t count = dnl_pci_device_count();
+    if (!count)
+        kernel_test_halt("PCI: no functions available for driver-core test");
+    pci_test_probe_count = 0;
+    pci_test_remove_count = 0;
+    if (dnl_pci_register_driver(&pci_test_driver) != 0 ||
+        pci_test_probe_count != count)
+        kernel_test_halt("PCI: driver matching/probe failed");
+    for (uint32_t i = 0; i < count; ++i) {
+        dnl_pci_device_t found;
+        if (dnl_pci_device_get(i, &found) != 0 ||
+            found.driver != &pci_test_driver)
+            kernel_test_halt("PCI: bound-driver lookup failed");
+    }
+    if (dnl_pci_unregister_driver(&pci_test_driver) != 0 ||
+        pci_test_remove_count != count)
+        kernel_test_halt("PCI: driver remove/unbind failed");
+    serial_write("PCI: I/O/64-bit BAR decoding, wildcard matching, probe, binding, remove and unbind passed\n");
+}
+
 static void kernel_backend_self_test(void) {
     dnl_event_t event;
     dnl_port_t port;
@@ -1424,6 +1478,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("[PCI] discovered devices: ");
     serial_u64(dnl_pci_device_count());
     serial_write("\n");
+    pci_driver_self_test();
     irq_registration_self_test();
     serial_write("[IRQ] probing local APIC\n");
     const int apic_ready = lapic_init();
