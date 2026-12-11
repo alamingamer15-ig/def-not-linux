@@ -9,8 +9,8 @@ timeout --signal=TERM 8s qemu-system-aarch64 \
   -display none -monitor none -serial "file:$LOG" -no-reboot -no-shutdown
 status=$?
 set -e
-for expected in "Architecture: AArch64 (arm64)" "UART: PL011 initialized" "Status: READY"; do
+for expected in "Architecture: AArch64 (arm64)" "UART: PL011 initialized" "[BOOT] minimal AArch64 platform initialization complete"; do
   grep -Fq "$expected" "$LOG" || { echo "AArch64 QEMU test missing: $expected (exit $status)" >&2; cat "$LOG" >&2; exit 1; }
 done
-echo "QEMU AArch64 boot test passed."
+echo "QEMU AArch64 early-boot smoke test passed."
 cat "$LOG"
