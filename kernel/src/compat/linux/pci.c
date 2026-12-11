@@ -20,7 +20,7 @@ static struct pci_dev *pci_wrap(dnl_pci_device_t *device) {
             wrapped->devfn = (uint8_t)((device->device << 3) |
                                        device->function);
             wrapped->bus_number = device->bus;
-            wrapped->class = ((uint32_t)device->class_code << 16) |
+            wrapped->dma_mask_value = 0xffffffffull;\n            wrapped->dev.dma_mask = &wrapped->dma_mask_value;\n            wrapped->dev.coherent_dma_mask = 0xffffffffull;\n            wrapped->class = ((uint32_t)device->class_code << 16) |
                              ((uint32_t)device->subclass << 8) |
                              device->programming_interface;
             uint32_t subsystem = 0;
