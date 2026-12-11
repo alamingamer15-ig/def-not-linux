@@ -209,6 +209,87 @@ static int64_t linux_sys_init_module(uint64_t user_image,
     return result == 0 ? 0 : -8; /* -ENOEXEC */
 }
 
+#define LINUX_MODULE_IMAGE_MAX (512u * 1024u)
+#define LINUX_S_IFMT  0170000u
+#define LINUX_S_IFREG 0100000u
+
+/*
+ * finit_module(2): read a relocatable image from an already-open VFS file.
+ * The descriptor offset is restored on every exit path. The current RAM VFS
+ * has a 4 KiB per-file limit, so larger images require the future disk VFS.
+ */
+static int64_t linux_sys_finit_module(uint64_t fd, uint64_t user_parameters,
+                                     uint32_t flags) {
+    if (flags != 0)
+        return -22;
+
+    dnl_address_space_t *space =
+        process_get_address_space(process_current_pid());
+    if (!space)
+        return -14;
+
+    if (user_parameters) {
+        char first = 0;
+        if (copy_from_user(space, &first, user_parameters, 1u) != 0)
+            return -14;
+        if (first)
+            return -38;
+    }
+
+    const uint64_t pid = process_current_pid();
+    dnl_linux_stat_t status;
+    int result = dnl_vfs_fstat(pid, (int)fd, &status);
+    if (result)
+        return result;
+    if ((status.st_mode & LINUX_S_IFMT) != LINUX_S_IFREG ||
+        status.st_size <= 0 ||
+        (uint64_t)status.st_size > LINUX_MODULE_IMAGE_MAX)
+        return -22;
+
+    const int64_t original_offset =
+        dnl_vfs_lseek(pid, (int)fd, 0, 1);
+    if (original_offset < 0)
+        return original_offset;
+
+    result = (int)dnl_vfs_lseek(pid, (int)fd, 0, 0);
+    if (result < 0)
+        return result;
+
+    const size_t image_size = (size_t)status.st_size;
+    void *image = kmalloc(image_size);
+    if (!image) {
+        (void)dnl_vfs_lseek(pid, (int)fd, original_offset, 0);
+        return -12;
+    }
+
+    size_t done = 0;
+    result = 0;
+    while (done < image_size) {
+        int64_t n = dnl_vfs_read(pid, (int)fd,
+                                 (uint8_t *)image + done,
+                                 image_size - done);
+        if (n < 0) {
+            result = (int)n;
+            break;
+        }
+        if (n == 0) {
+            result = -5;
+            break;
+        }
+        done += (size_t)n;
+    }
+
+    const int64_t restore =
+        dnl_vfs_lseek(pid, (int)fd, original_offset, 0);
+    if (done == image_size && result == 0)
+        result = dnl_kmod_load(image, image_size, 0, 0) == 0 ? 0 : -8;
+    if (restore < 0 && result == 0)
+        result = (int)restore;
+
+    (void)kfree(image);
+    return result;
+}
+
 static int64_t linux_sys_delete_module(uint64_t user_name, uint64_t flags) {
     if (flags)
         return -22; /* Only flags == 0 is supported. */
@@ -236,6 +317,9 @@ int64_t dnl_x86_64_syscall_dispatch(
         return linux_sys_init_module(frame->rdi, frame->rsi, frame->rdx);
     case DNL_LINUX_X86_64_NR_DELETE_MODULE:
         return linux_sys_delete_module(frame->rdi, frame->rsi);
+    case DNL_LINUX_X86_64_NR_FINIT_MODULE:
+        return linux_sys_finit_module(frame->rdi, frame->rsi,
+                                      (uint32_t)frame->rdx);
     case DNL_LINUX_X86_64_NR_READ:
         return linux_sys_read(frame->rdi, frame->rsi, frame->rdx);
     case DNL_LINUX_X86_64_NR_OPEN:
