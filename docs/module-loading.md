@@ -29,7 +29,7 @@ memory manager. It provides:
   already-loaded modules, init and exit callbacks, reference counting, and
   unloading. Exports are published only after successful initialization so a
   concurrent loader cannot acquire an export from a provider still in LOADING.
-- Cleanup of allocated module pages when loading fails or a module unloads.
+- Cleanup of allocated module pages when loading fails or a module unloads. If initialization succeeds but later export publication fails, the loader removes partially published exports, invokes the module exit callback, releases provider references, and then frees module memory. A module whose own init callback returns an error is not sent through its exit callback.
 
 The core loader accepts a resident image pointer in kernel memory.
 The x86-64 syscall layer now exposes:
