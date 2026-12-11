@@ -22,6 +22,7 @@ run_test() {
         "Process: parent/child wait and reaping passed"
         "Device management: registration, name/ID lookup, references and removal passed"
         "Linux PCI compatibility: driver registration, ID matching, probe and remove passed"
+        "PCI MMIO: bounded uncached mapping and teardown passed"
         "Linux workqueue/completion: system/private workers, completion, flush and destroy passed"
         "Threads: two process-owned threads executed and joined"
         "Process resources: per-process handles closed on exit"
