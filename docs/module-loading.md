@@ -62,12 +62,12 @@ than being accepted with unresolved references.
 
 Not implemented yet:
 
-- Linux namespace imports are enforced. PREL32 `__ksymtab` exports retain
+- Supported Linux metadata: namespace imports are enforced. PREL32 `__ksymtab` exports retain
   their namespace, and an importing module must declare the matching
   `import_ns=` entry in `.modinfo` (emitted by
   `MODULE_IMPORT_NS(namespace)`). Empty namespaces remain globally visible.
   The obsolete split GPL export tables are rejected.
-- Linux basic `__versions` records, extended `__version_ext_names` /
+- Supported modversion parsing: Linux basic `__versions` records, extended `__version_ext_names` /
   `__version_ext_crcs` records, and relative `__kcrctab` CRC references are
   parsed with bounds and CRC checks. The kernel must still register matching
   CRCs for every imported symbol; current built-in exports have no generated
@@ -75,8 +75,8 @@ Not implemented yet:
 - Only the exact declared profile `7.2.0 SMP mod_unload x86_64` is accepted;
   other release, architecture, PREEMPT, and MODVERSIONS vermagic profiles are
   rejected. This is a strict DNX profile check, not proof of full Linux ABI equivalence.
-- Module signatures, compressed modules, string/array parameters, runtime parameter
-interfaces, and extended ELF section features.
+- Not implemented: module signatures, compressed modules, string/array parameters,
+  runtime parameter interfaces, and extended ELF section features.
 - Full Linux driver core and binary device-model ABI, complete PCI resource
   management, IRQ domains/MSI/MSI-X, IOMMU and scatter-gather DMA, workqueues,
   completions, and the broad Linux kernel API surface. Source-level PCI, MMIO,
@@ -116,8 +116,10 @@ binary-compatible with Linux `modpost` output.
 - `dnl_kmod_get()` / `dnl_kmod_put()`
 - `dnl_kmod_find()` / `dnl_kmod_count()`
 
-The loader currently pre-exports a small DNX device, block-device,
-partition-scanning, and heap API. Additional symbols must be deliberately
+The loader pre-exports a bounded DNX ABI covering device and block-device
+operations, partition scanning, heap allocation, legacy IRQ registration,
+spinlocks, PCI configuration and driver registration, MMIO mapping, and the
+current coherent/direct DMA primitives. Additional symbols must be deliberately
 exported; the loader does not expose every kernel symbol automatically.
 
 ## Storage-driver direction
