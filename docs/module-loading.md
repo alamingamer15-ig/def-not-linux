@@ -118,7 +118,7 @@ binary-compatible with Linux `modpost` output.
 - `dnl_kmod_find()` / `dnl_kmod_count()`
 
 The loader pre-exports a bounded DNX ABI covering device and block-device
-operations, partition scanning, heap allocation, legacy IRQ registration, spinlocks, PCI configuration and driver registration,
+operations, partition scanning, heap allocation, legacy hard/threaded IRQ registration, spinlocks, PCI configuration and driver registration,
 MMIO mapping, coherent/direct DMA primitives, and single-worker workqueues. Additional symbols must be deliberately
 exported; the loader does not expose every kernel symbol automatically.
 
