@@ -92,14 +92,18 @@ int dnl_thread_create(uint64_t owner_pid, dnl_thread_entry_t entry,
     thread->entry = entry;
     thread->argument = argument;
 
+    /*
+     * Keep the thread on the creator CPU until its address space and TID are
+     * published. This prevents another CPU from running a half-configured
+     * thread after it appears on a ready queue.
+     */
+    const uint64_t creator_affinity = 1ull << scheduler_current_cpu_id();
     const int task_id = scheduler_create_task(thread_trampoline, thread,
-                                               priority, 1ull);
+                                               priority, creator_affinity);
     if (task_id < 0 ||
         scheduler_configure_task((uint64_t)task_id, space,
             (uint64_t)(uintptr_t)(thread->kernel_stack +
-                                  sizeof(thread->kernel_stack))) != 0 ||
-        scheduler_set_affinity((uint64_t)task_id,
-                               cpu_local_online_mask()) != 0) {
+                                  sizeof(thread->kernel_stack))) != 0) {
         if (task_id > 0) (void)scheduler_terminate_task((uint64_t)task_id);
         thread->state = THREAD_FREE;
         thread->owner_pid = 0;
@@ -111,6 +115,18 @@ int dnl_thread_create(uint64_t owner_pid, dnl_thread_entry_t entry,
 
     thread->tid = (uint64_t)task_id;
     *tid_out = thread->tid;
+    if (scheduler_set_affinity((uint64_t)task_id,
+                               cpu_local_online_mask()) != 0) {
+        *tid_out = 0;
+        (void)scheduler_terminate_task((uint64_t)task_id);
+        thread->state = THREAD_FREE;
+        thread->tid = 0;
+        thread->owner_pid = 0;
+        thread->entry = 0;
+        thread->argument = 0;
+        irq_restore(flags);
+        return -1;
+    }
     irq_restore(flags);
     return 0;
 }
