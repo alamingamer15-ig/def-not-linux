@@ -330,6 +330,44 @@ static int module_pointer_in_section(const module_t *module,
     return 0;
 }
 
+typedef struct __attribute__((packed)) {
+    int32_t value_offset;
+    int32_t name_offset;
+    int32_t namespace_offset;
+} linux_kernel_symbol_rel_t;
+
+static uintptr_t module_relative_pointer(uintptr_t field, int32_t offset) {
+    if (offset < 0) {
+        uintptr_t magnitude = (uintptr_t)(-(int64_t)offset);
+        return field >= magnitude ? field - magnitude : 0;
+    }
+    return field <= UINTPTR_MAX - (uintptr_t)offset
+        ? field + (uintptr_t)offset : 0;
+}
+
+static int module_read_bounded_string(const module_t *module,
+                                      const elf64_section_t *sections,
+                                      uintptr_t address, char *out,
+                                      size_t capacity) {
+    if (!address || !capacity ||
+        !module_pointer_in_section(module, sections, address, 1u, 0))
+        return -1;
+    size_t length = 0;
+    while (length + 1u < capacity &&
+           module_pointer_in_section(module, sections,
+                                     address + length, 1u, 0) &&
+           ((const char *)address)[length])
+        ++length;
+    if (!length || length + 1u >= capacity ||
+        !module_pointer_in_section(module, sections,
+                                   address + length, 1u, 0) ||
+        ((const char *)address)[length] != 0)
+        return -1;
+    for (size_t i = 0; i <= length; ++i)
+        out[i] = ((const char *)address)[i];
+    return 0;
+}
+
 static int module_exports_register(module_t *module,
                                    const uint8_t *image,
                                    size_t image_size,
@@ -383,6 +421,86 @@ static int module_exports_register(module_t *module,
                            flags, module->name, 0) != 0)
                 return -1;
         }
+    }
+
+    /*
+     * Linux 7.1+ x86-64 PREL32 export ABI:
+     * __ksymtab is an array of three signed 32-bit relative references.
+     * __kflagstab is parallel to it; bit 0 marks GPL-only exports.
+     */
+    const elf64_section_t *linux_ksymtab = 0;
+    const elf64_section_t *linux_kflagstab = 0;
+    for (uint16_t i = 0; i < section_count; ++i) {
+        const char *section_name = elf_string(names, (size_t)shstr->size,
+                                               sections[i].name);
+        if (!section_name) return -1;
+        if (text_equal(section_name, "__ksymtab"))
+            linux_ksymtab = &sections[i];
+        else if (text_equal(section_name, "__kflagstab"))
+            linux_kflagstab = &sections[i];
+        else if (text_equal(section_name, "__ksymtab_gpl") ||
+                 text_equal(section_name, "__ksymtab_gpl_future") ||
+                 text_equal(section_name, "__kcrctab_gpl") ||
+                 text_equal(section_name, "__kcrctab_gpl_future"))
+            return -1; /* Obsolete split tables are not the 7.1+ ABI. */
+    }
+    if (linux_ksymtab) {
+        if (!module->sections[linux_ksymtab - sections].allocated ||
+            linux_ksymtab->size % sizeof(linux_kernel_symbol_rel_t))
+            return -1;
+        const size_t count = (size_t)(linux_ksymtab->size /
+                                      sizeof(linux_kernel_symbol_rel_t));
+        if (!linux_kflagstab ||
+            !module->sections[linux_kflagstab - sections].allocated ||
+            linux_kflagstab->size != count)
+            return -1;
+        const linux_kernel_symbol_rel_t *records =
+            (const linux_kernel_symbol_rel_t *)
+                module->sections[linux_ksymtab - sections].address;
+        const uint8_t *symbol_flags = (const uint8_t *)
+            module->sections[linux_kflagstab - sections].address;
+        for (size_t n = 0; n < count; ++n) {
+            const uintptr_t record_address =
+                (uintptr_t)&records[n];
+            const uintptr_t value = module_relative_pointer(
+                record_address + offsetof(linux_kernel_symbol_rel_t,
+                                         value_offset),
+                records[n].value_offset);
+            const uintptr_t name_address = module_relative_pointer(
+                record_address + offsetof(linux_kernel_symbol_rel_t,
+                                         name_offset),
+                records[n].name_offset);
+            const uintptr_t namespace_address = records[n].namespace_offset
+                ? module_relative_pointer(
+                    record_address + offsetof(linux_kernel_symbol_rel_t,
+                                              namespace_offset),
+                    records[n].namespace_offset) : 0;
+            char symbol_name[128];
+            char namespace_name[128];
+            if (!value || !name_address ||
+                (symbol_flags[n] & ~1u) ||
+                !module_pointer_in_section(module, sections, value, 1u, 0) ||
+                module_read_bounded_string(module, sections, name_address,
+                                           symbol_name,
+                                           sizeof(symbol_name)) != 0)
+                return -1;
+            /* Import namespaces are not implemented yet; reject rather than
+               silently publishing a namespaced symbol as globally visible. */
+            if (namespace_address) {
+                if (module_read_bounded_string(module, sections,
+                        namespace_address, namespace_name,
+                        sizeof(namespace_name)) != 0 ||
+                    namespace_name[0] != 0)
+                    return -1;
+            }
+            if (symbol_add(symbol_name, value,
+                           (symbol_flags[n] & 1u)
+                               ? DNL_KMOD_SYMBOL_GPL_ONLY : 0u,
+                           module->name, 0) != 0)
+                return -1;
+        }
+    } else if (linux_kflagstab) {
+        return -1;
     }
     return 0;
 }
