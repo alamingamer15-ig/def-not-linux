@@ -78,9 +78,9 @@ Not implemented yet:
 - Not implemented: module signatures, compressed modules, string/array parameters,
   runtime parameter interfaces, and extended ELF section features.
 - Full Linux driver core and binary device-model ABI, complete PCI resource
-  management, IRQ domains/MSI/MSI-X, IOMMU and scatter-gather DMA, workqueues,
-  completions, and the broad Linux kernel API surface. Source-level PCI, MMIO,
-  and coherent/direct DMA compatibility subsets now exist.
+  management, IRQ domains/MSI/MSI-X, IOMMU and scatter-gather DMA, completion primitives, delayed work, tasklets, and the broad Linux kernel API
+  surface. A single-worker workqueue subset and source-level PCI, MMIO, and
+  coherent/direct DMA compatibility subsets now exist.
 - Automatic module references tied to registered devices and in-flight calls.
 - Safe forced-unload semantics or recovery from a fault inside module code.
 - i686 and AArch64 module loading.
@@ -117,9 +117,8 @@ binary-compatible with Linux `modpost` output.
 - `dnl_kmod_find()` / `dnl_kmod_count()`
 
 The loader pre-exports a bounded DNX ABI covering device and block-device
-operations, partition scanning, heap allocation, legacy IRQ registration,
-spinlocks, PCI configuration and driver registration, MMIO mapping, and the
-current coherent/direct DMA primitives. Additional symbols must be deliberately
+operations, partition scanning, heap allocation, legacy IRQ registration, spinlocks, PCI configuration and driver registration,
+MMIO mapping, coherent/direct DMA primitives, and single-worker workqueues. Additional symbols must be deliberately
 exported; the loader does not expose every kernel symbol automatically.
 
 ## Storage-driver direction
