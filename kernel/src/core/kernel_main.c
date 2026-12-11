@@ -310,6 +310,17 @@ static irqreturn_t irq_registration_test_handler(int irq, void *dev_id) {
 }
 static int irq_registration_token_a;
 static int irq_registration_token_b;
+static irqreturn_t irq_threaded_test_handler(int irq, void *dev_id) {
+    (void)irq;
+    (void)dev_id;
+    return IRQ_WAKE_THREAD;
+}
+static irqreturn_t irq_threaded_test_fn(int irq, void *dev_id) {
+    (void)irq;
+    (void)dev_id;
+    return IRQ_HANDLED;
+}
+static int irq_registration_thread_token;
 static void irq_registration_self_test(void) {
     if (request_irq(1u, irq_registration_test_handler, IRQF_SHARED,
                     "dnl-irq-a", &irq_registration_token_a) != 0 ||
@@ -325,7 +336,12 @@ static void irq_registration_self_test(void) {
         kernel_test_halt("IRQ: exclusive registration failed");
     synchronize_irq(1u);
     free_irq(1u, 0);
-    serial_write("Linux IRQ API: shared/exclusive request, free and synchronization passed\n");
+    if (request_threaded_irq(1u, irq_threaded_test_handler,
+            irq_threaded_test_fn, 0, "dnl-irq-threaded",
+            &irq_registration_thread_token) != 0)
+        kernel_test_halt("IRQ: threaded registration failed");
+    free_irq(1u, &irq_registration_thread_token);
+    serial_write("Linux IRQ API: shared/exclusive and threaded request, free and synchronization passed\n");
 }
 
 static uint32_t pci_test_probe_count;
