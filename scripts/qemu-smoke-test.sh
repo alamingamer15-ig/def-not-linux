@@ -9,14 +9,6 @@ run_test() {
     local cpu_count="$2"
     shift 2
     local log="build/qemu-serial-${mode}-${cpu_count}cpu.log"
-    set +e
-    timeout --signal=TERM 45s qemu-system-x86_64 \
-        -M q35 -cpu qemu64 -smp "$cpu_count" -m 256M -vga std \
-        "$@" -cdrom "$ISO" -boot d \
-        -display none -monitor none -serial "file:$log" \
-        -no-reboot -no-shutdown
-    local status=$?
-    set -e
 
     local required=(
         "Status: READY"
@@ -50,6 +42,57 @@ run_test() {
         "PIT: 100 ticks reached"
         "Memory management: working"
     )
+
+    # The kernel intentionally idles after its smoke tests. Stop QEMU as soon
+    # as every expected marker is flushed instead of burning the full 45s cap.
+    qemu-system-x86_64 \
+        -M q35 -cpu qemu64 -smp "$cpu_count" -m 256M -vga std \
+        "$@" -cdrom "$ISO" -boot d \
+        -display none -monitor none -serial "file:$log" \
+        -no-reboot -no-shutdown &
+    local qemu_pid=$!
+    local deadline=$((SECONDS + 45))
+    local complete=0
+
+    while (( SECONDS < deadline )); do
+        if [[ -f "$log" ]]; then
+            local all_found=1
+            for expected in "${required[@]}"; do
+                if ! grep -Fq "$expected" "$log"; then
+                    all_found=0
+                    break
+                fi
+            done
+            if (( all_found )) &&
+               grep -Fq "Local APIC: enabled" "$log" &&
+               grep -Fq "SMP: discovered ${cpu_count} enabled ACPI CPUs; online ${cpu_count}" "$log"; then
+                complete=1
+                break
+            fi
+        fi
+        if ! kill -0 "$qemu_pid" 2>/dev/null; then
+            break
+        fi
+        sleep 0.5
+    done
+
+    if kill -0 "$qemu_pid" 2>/dev/null; then
+        kill -TERM "$qemu_pid" 2>/dev/null || true
+        for _ in {1..10}; do
+            kill -0 "$qemu_pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        kill -KILL "$qemu_pid" 2>/dev/null || true
+    fi
+    local status=0
+    set +e
+    wait "$qemu_pid"
+    status=$?
+    set -e
+
+    if (( ! complete )); then
+        echo "QEMU $mode did not complete all boot tests (exit: $status)." >&2
+    fi
     for expected in "${required[@]}"; do
         if ! grep -Fq "$expected" "$log"; then
             echo "QEMU $mode boot test missing: $expected (QEMU exit: $status)." >&2
