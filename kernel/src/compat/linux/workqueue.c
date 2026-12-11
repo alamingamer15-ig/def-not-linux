@@ -163,6 +163,10 @@ void flush_work(struct work_struct *work) {
             __atomic_load_n(&work->queue, __ATOMIC_ACQUIRE);
         if (!queue) return;
         const uint64_t flags = workqueue_lock(queue);
+        if (__atomic_load_n(&work->queue, __ATOMIC_ACQUIRE) != queue) {
+            workqueue_unlock(queue, flags);
+            continue;
+        }
         if (!__atomic_load_n(&work->pending, __ATOMIC_ACQUIRE) &&
             !work->running) {
             __atomic_store_n(&work->queue, 0, __ATOMIC_RELEASE);
@@ -197,6 +201,10 @@ int cancel_work_sync(struct work_struct *work) {
             __atomic_load_n(&work->queue, __ATOMIC_ACQUIRE);
         if (!queue) return cancelled;
         const uint64_t flags = workqueue_lock(queue);
+        if (__atomic_load_n(&work->queue, __ATOMIC_ACQUIRE) != queue) {
+            workqueue_unlock(queue, flags);
+            continue;
+        }
         if (__atomic_load_n(&work->pending, __ATOMIC_ACQUIRE)) {
             struct work_struct *previous = 0;
             struct work_struct *cursor = queue->head;
