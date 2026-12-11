@@ -542,7 +542,7 @@ static void linux_workqueue_self_test(void) {
     flush_work(&workqueue_test_item);
     if (__atomic_load_n(&workqueue_test_count, __ATOMIC_ACQUIRE) != 1u)
         kernel_test_halt("Linux workqueue: callback/flush failed");
-    serial_write("Linux workqueue: worker scheduling, callback and flush passed\\n");
+    serial_write("Linux workqueue: worker scheduling, callback and flush passed\n");
 }
 
 static void kernel_backend_self_test(void) {
