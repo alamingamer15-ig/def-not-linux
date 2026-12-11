@@ -79,6 +79,9 @@ int dnl_pci_device_get(uint32_t index, dnl_pci_device_t *out);
 /* Decode an already assigned BAR. This never probes or modifies hardware. */
 int dnl_pci_bar_decode(const dnl_pci_device_t *device, uint32_t index,
                       dnl_pci_bar_t *out);
+/* Temporarily disables decode, probes the selected BAR mask, then restores it. */
+int dnl_pci_bar_size(const dnl_pci_device_t *device, uint32_t index,
+                     uint64_t *size);
 
 /* Fixed-capacity PCI driver core. Probe/remove callbacks run without locks. */
 int dnl_pci_register_driver(dnl_pci_driver_t *driver);
