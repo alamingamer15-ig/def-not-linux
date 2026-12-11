@@ -387,6 +387,37 @@ static struct pci_driver linux_pci_test_driver = {
     .remove = linux_pci_test_remove
 };
 
+static void pci_mmio_self_test(void) {
+    const uint32_t count = dnl_pci_device_count();
+    uint32_t tested = 0;
+    for (uint32_t n = 0; n < count && !tested; ++n) {
+        dnl_pci_device_t device;
+        if (dnl_pci_device_get(n, &device) != 0)
+            kernel_test_halt("PCI MMIO: device snapshot failed");
+        for (uint32_t bar = 0; bar < DNL_PCI_BAR_COUNT; ++bar) {
+            dnl_pci_bar_t decoded;
+            if (dnl_pci_bar_decode(&device, bar, &decoded) != 0 ||
+                !decoded.valid ||
+                (decoded.type != DNL_PCI_BAR_MEMORY32 &&
+                 decoded.type != DNL_PCI_BAR_MEMORY64) ||
+                !decoded.base)
+                continue;
+            uint64_t size = 0;
+            if (dnl_pci_bar_size(&device, bar, &size) != 0 ||
+                size < 4096u)
+                continue;
+            void *mapping = dnl_pci_iomap(&device, bar, 4096u);
+            if (!mapping || dnl_pci_iounmap(mapping) != 0)
+                kernel_test_halt("PCI MMIO: uncached map/unmap failed");
+            tested = 1u;
+            break;
+        }
+    }
+    if (!tested)
+        kernel_test_halt("PCI MMIO: no assigned memory BAR available");
+    serial_write("PCI MMIO: bounded uncached mapping and teardown passed\\n");
+}
+
 static void pci_driver_self_test(void) {
     dnl_pci_device_t synthetic = {0};
     dnl_pci_bar_t bar;
@@ -1719,6 +1750,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     smp_tlb_self_test();
     smp_resource_self_test();
     smp_memory_self_test();
+    pci_mmio_self_test();
     linux_workqueue_self_test();
     __asm__ volatile("cli" ::: "memory");
     serial_write("PIT: 100 ticks reached\n");
