@@ -1341,6 +1341,7 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(dnl_init_work);
     EXPORT_KERNEL_SYMBOL(alloc_workqueue);
     EXPORT_KERNEL_SYMBOL(create_singlethread_workqueue);
+    EXPORT_KERNEL_SYMBOL(create_workqueue);
     EXPORT_KERNEL_SYMBOL(destroy_workqueue);
     EXPORT_KERNEL_SYMBOL(queue_work);
     EXPORT_KERNEL_SYMBOL(schedule_work);
