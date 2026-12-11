@@ -358,7 +358,7 @@ static int module_read_bounded_string(const module_t *module,
                                      address + length, 1u, 0) &&
            ((const char *)address)[length])
         ++length;
-    if (!length || length + 1u >= capacity ||
+    if (length + 1u >= capacity ||
         !module_pointer_in_section(module, sections,
                                    address + length, 1u, 0) ||
         ((const char *)address)[length] != 0)
@@ -482,7 +482,8 @@ static int module_exports_register(module_t *module,
                 !module_pointer_in_section(module, sections, value, 1u, 0) ||
                 module_read_bounded_string(module, sections, name_address,
                                            symbol_name,
-                                           sizeof(symbol_name)) != 0)
+                                           sizeof(symbol_name)) != 0 ||
+                !symbol_name[0])
                 return -1;
             /* Import namespaces are not implemented yet; reject rather than
                silently publishing a namespaced symbol as globally visible. */
