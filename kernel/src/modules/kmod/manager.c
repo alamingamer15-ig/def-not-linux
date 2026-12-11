@@ -88,6 +88,7 @@ typedef struct {
     uint32_t version_ext_count;
     size_t version_ext_names_size;
     uint8_t has_extended_modversions;
+    uint8_t initialized;
     uint8_t import_namespace_count;
     char import_namespaces[KMOD_MAX_NAMESPACES][KMOD_NAMESPACE_LEN + 1u];
     uint32_t section_count;
@@ -1023,6 +1024,8 @@ static int module_load_image(module_t *module, const void *module_image,
         if (init_function() != 0)
             return -1;
     }
+    /* From here onward, post-init failures must execute module cleanup. */
+    module->initialized = 1u;
     if (module_exports_register(module, image, image_size,
                                 sections, eh_shnum) != 0)
         return -1;
@@ -1123,8 +1126,11 @@ int dnl_kmod_load(const void *image, size_t image_size,
     const int result = module_load_image(module, image, image_size);
     if (result != 0) {
         module_exports_remove(module->name);
-        module_memory_release(module);
+        if (module->initialized && module->exit_function)
+            module->exit_function();
+        module->initialized = 0u;
         module_dependencies_release(module);
+        module_memory_release(module);
         lock = lock_manager();
         zero_bytes(module, sizeof(*module));
         unlock_manager(lock);
