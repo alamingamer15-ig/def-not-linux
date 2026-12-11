@@ -1,5 +1,6 @@
 #include "modules/kmod.h"
 #include "compat/linux/interrupt.h"
+#include "sync/spinlock.h"
 #include "compat/linux/version.h"
 #include "mm/pmm.h"
 #include "mm/vmm.h"
@@ -1060,6 +1061,9 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(request_irq);
     EXPORT_KERNEL_SYMBOL(free_irq);
     EXPORT_KERNEL_SYMBOL(synchronize_irq);
+    EXPORT_KERNEL_SYMBOL(dnl_spinlock_init);
+    EXPORT_KERNEL_SYMBOL(dnl_spin_lock_irqsave);
+    EXPORT_KERNEL_SYMBOL(dnl_spin_unlock_irqrestore);
 #undef EXPORT_KERNEL_SYMBOL
     return 0;
 }
