@@ -42,8 +42,10 @@ Only symbols explicitly exported by DNX are available to modules. The
 compatibility layer has an initial legacy-PIC `request_irq`/`free_irq`/
 `synchronize_irq` subset and basic spinlock wrappers. Full Linux module symbol
 versioning, a generated built-in `Module.symvers` CRC database, module
-signatures, the Linux driver core, PCI, DMA, MMIO resource management,
-workqueues and advanced IRQ features remain unsupported. Userspace
+signatures, the Linux driver core, PCI resource assignment and driver binding,
+DMA, MMIO resource management, workqueues and advanced IRQ features remain
+unsupported. Basic x86-64 legacy PCI configuration-space enumeration is now
+present; it does not provide a Linux-compatible PCI subsystem. Userspace
 `insmod`/`modprobe` interfaces are not included. `finit_module` (313) exists,
 but currently accepts only empty parameters and flags 0; the RAM VFS file-size
 limit also constrains module images loaded through it. All current userspace
