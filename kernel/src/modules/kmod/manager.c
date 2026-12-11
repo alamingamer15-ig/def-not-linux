@@ -514,8 +514,7 @@ static int module_exports_register(module_t *module,
                                            sizeof(symbol_name)) != 0 ||
                 !symbol_name[0])
                 return -1;
-            /* Import namespaces are not implemented yet; reject rather than
-               silently publishing a namespaced symbol as globally visible. */
+            /* Preserve the export namespace for import-time enforcement. */
             namespace_name[0] = 0;
             if (namespace_address &&
                 (module_read_bounded_string(module, sections,
