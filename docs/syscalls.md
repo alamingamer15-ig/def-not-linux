@@ -9,14 +9,14 @@ target. A number in the ABI header is not proof that a handler exists.
 | Measure | Count |
 |---|---:|
 | Syscalls in the documented target set | **60** |
-| Implemented syscall handlers | **34** |
+| Implemented syscall handlers | **30** |
 | Explicitly present but unsupported (exit) | **1** |
-| Not implemented yet | **25** |
+| Not implemented yet | **29** |
 
 Unsupported calls return -ENOSYS (-38). Do not treat a catalog entry
 as available until its status changes to implemented and its behavior is tested.
 
-## Implemented now (34)
+## Implemented now (30)
 
 | Syscall | Number | Current behavior / limitation |
 |---|---:|---|
@@ -25,8 +25,8 @@ as available until its status changes to implemented and its behavior is tested.
 | open | 2 | Opens a path through the RAM VFS. |
 | close | 3 | Closes a process VFS descriptor. |
 | stat | 4 | Gets path metadata using the current RAM VFS stat layout. |
-| fstat | 5 | Gets descriptor metadata. |\n| chmod | 90 | Updates inode permission/special bits in the RAM VFS; no ownership/capability enforcement yet. |\n| fchmod | 91 | Updates mode through an open descriptor. |\n| umask | 95 | Maintains a per-process creation mask, applied to new files and directories. |
-| access | 21 | Supports F_OK existence checks; R_OK/W_OK/X_OK return EACCES because permission enforcement is not implemented; chmod currently updates metadata only. |
+| fstat | 5 | Gets descriptor metadata. |
+| access | 21 | Supports F_OK existence checks; R_OK/W_OK/X_OK return EACCES because permission enforcement is not implemented. |
 | lstat | 6 | Same as stat; no symlink support exists yet. |
 | lseek | 8 | Seeks within a VFS descriptor. |
 | sched_yield | 24 | Yields the current task to the scheduler. |
@@ -89,7 +89,7 @@ VFS is RAM-only with limited descriptor semantics.
 | time | 201 | Not implemented |
 | futex | 202 | Not implemented |
 | set_tid_address | 218 | Not implemented |
-| openat | 257 | Not implemented |\n| fchmodat | 268 | Implemented for AT_FDCWD paths; directory-FD-relative lookup is not supported. |
+| openat | 257 | Not implemented |\n
 | newfstatat | 262 | Implemented; supports AT_FDCWD and AT_EMPTY_PATH on descriptors, with no symlink support. |
 
 
@@ -123,3 +123,19 @@ These Linux x86-64 syscall numbers are implemented separately from the original
 **Security limitation:** DNX does not yet implement Linux capabilities or a
 complete credentials model. All current userspace processes use UID/GID 0.
 Only load trusted kernel modules in controlled test environments.
+
+## Additional implemented permission syscalls (outside the 60-entry target set)
+
+These Linux x86-64 interfaces are implemented separately from the original
+60-entry inventory:
+
+| Syscall | Number | Current behavior / limitation |
+|---|---:|---|
+| chmod | 90 | Updates inode permission and special bits in the RAM VFS. Ownership and permission enforcement are not implemented. |
+| fchmod | 91 | Updates mode through an open descriptor. |
+| umask | 95 | Stores a per-process creation mask and applies it to newly created files and directories. |
+| fchmodat | 268 | Supports AT_FDCWD paths; directory-FD-relative lookup is not implemented. |
+
+The current VFS has no symlink support. The fchmodat AT_SYMLINK_NOFOLLOW flag
+is therefore accepted without changing lookup behavior. Permission bits are
+stored and reported by stat, but they are not yet enforced by open/read/write.
