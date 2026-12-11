@@ -29,9 +29,8 @@
 #include "sync/spinlock.h"
 #include "sync/rwlock.h"
 #include "fs/vfs.h"
+#include "drivers/serial/uart16550.h"
 #include <stdint.h>
-
-#define COM1 0x3f8
 
 static _Noreturn void kernel_test_halt(const char *reason);
 static void serial_write(const char *text);
@@ -49,23 +48,11 @@ static void linux_module_inspector_self_test(void) {
 
 
 
-static inline void outb(uint16_t port, uint8_t value) {
-    __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
-}
-static inline uint8_t inb(uint16_t port) {
-    uint8_t value;
-    __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
-    return value;
-}
 static void serial_init(void) {
-    outb(COM1 + 1, 0x00); outb(COM1 + 3, 0x80);
-    outb(COM1 + 0, 0x03); outb(COM1 + 1, 0x00);
-    outb(COM1 + 3, 0x03); outb(COM1 + 2, 0xc7); outb(COM1 + 4, 0x0b);
+    (void)dnl_uart16550_init(0x3f8u, 1843200u, 115200u);
 }
 static void serial_char(char value) {
-    while ((inb(COM1 + 5) & 0x20u) == 0)
-        __asm__ volatile("pause");
-    outb(COM1, (uint8_t)value);
+    (void)dnl_uart16550_putc((uint8_t)value);
     screen_console_char(value);
 }
 static void serial_write(const char *text) {
@@ -274,11 +261,17 @@ static void device_self_test(void) {
     dnl_device_t *found;
     const dnl_device_ops_t ops = {0};
     device_test_destroyed = 0;
+    const uint32_t initial_count = dnl_device_count();
+    dnl_device_t *uart = dnl_device_find_ref("ttyS0");
+    if (!uart || uart->device_class != DNL_DEVICE_CLASS_CHARACTER)
+        kernel_test_halt("Device: UART driver was not registered");
+    dnl_device_put(uart);
     if (dnl_device_init(&device, "test-console", DNL_DEVICE_CLASS_CHARACTER,
                         &ops, 0) != 0)
         kernel_test_halt("Device: initialization failed");
     device.object.destroy = device_test_destroy;
-    if (dnl_device_register(&device) != 0 || dnl_device_count() != 1u)
+    if (dnl_device_register(&device) != 0 ||
+        dnl_device_count() != initial_count + 1u)
         kernel_test_halt("Device: registration failed");
     found = dnl_device_find_ref("test-console");
     dnl_device_t *by_id = dnl_device_get_by_id_ref(device.id);
@@ -286,7 +279,8 @@ static void device_self_test(void) {
         kernel_test_halt("Device: registry lookup failed");
     dnl_device_put(found);
     dnl_device_put(by_id);
-    if (dnl_device_unregister(&device) != 0 || dnl_device_count() != 0u)
+    if (dnl_device_unregister(&device) != 0 ||
+        dnl_device_count() != initial_count)
         kernel_test_halt("Device: unregister failed");
     dnl_object_put(&device.object);
     if (device_test_destroyed != 1u || device.state != DNL_DEVICE_DEAD)
@@ -1332,7 +1326,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     }
 
     serial_init();
-    serial_write("[BOOT] serial console online\n");
+    serial_write("[BOOT] 16550 UART driver initialized; ttyS0 registered\n");
     serial_write("[BOOT] validated BootInfo; entering x86_64 initialization\n");
     screen_boot_message(info->framebuffer);
     serial_write("[BOOT] framebuffer console: ");
