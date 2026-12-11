@@ -11,6 +11,9 @@ run_test() {
     local log="build/qemu-serial-${mode}-${cpu_count}cpu.log"
 
     local required=(
+        "[BOOT] 16550 UART driver initialized; ttyS0 registered"
+        "[INPUT] polling PS/2 keyboard registered as keyboard0"
+        "Linux IRQ API: shared/exclusive request, free and synchronization passed"
         "Status: READY"
         "Page fault: demand-zero mapping recovered"
         "ELF64: headers, PT_LOAD, BSS, W^X and stack setup passed"
