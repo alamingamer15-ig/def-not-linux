@@ -13,6 +13,8 @@
 #define DNL_LINUX_MODULE_VERSION_MAX 63u
 #define DNL_LINUX_MODULE_VERMAGIC_MAX 127u
 #define DNL_LINUX_MODULE_DEPENDS_MAX 127u
+#define DNL_LINUX_MODULE_NAMESPACE_MAX 63u
+#define DNL_LINUX_MODULE_MAX_IMPORT_NAMESPACES 16u
 
 typedef enum {
     DNL_KMOD_OK = 0,
@@ -32,6 +34,8 @@ typedef struct {
     char version[DNL_LINUX_MODULE_VERSION_MAX + 1u];
     char vermagic[DNL_LINUX_MODULE_VERMAGIC_MAX + 1u];
     char depends[DNL_LINUX_MODULE_DEPENDS_MAX + 1u];
+    char import_namespaces[DNL_LINUX_MODULE_MAX_IMPORT_NAMESPACES][DNL_LINUX_MODULE_NAMESPACE_MAX + 1u];
+    uint8_t import_namespace_count;
     uint16_t section_count;
     uint32_t symbol_count;
     uint32_t relocation_section_count;
