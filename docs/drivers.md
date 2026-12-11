@@ -45,6 +45,23 @@ Linux IRQ-domain or clockevent/clocksource framework.
 - PCI BAR decoding and sizing: decodes already-assigned I/O, below-1-MiB, 32-bit memory and 64-bit memory BARs, including prefetchability and 64-bit slot pairing. `dnl_pci_bar_size()` temporarily disables I/O and memory decode, probes the BAR mask, and restores the original BAR dwords and command register under the serialized configuration lock. It reports size only; it does not assign or relocate resources. Driver matching supports the full 24-bit PCI class code.
 - Initial PCI driver core: fixed-capacity driver registration, vendor/device/class-mask matching, probe, binding lookup and remove/unbind callbacks. Probe/remove callbacks run outside the driver lock. Registration and removal are currently boot-time/single-CPU operations; hotplug, concurrent driver registration, parent-child device topology, managed resources and sysfs are not implemented.
 - PCI device access: assigned BARs can be enabled for I/O or memory decoding, and bus mastering can be enabled explicitly. `dnl_pci_iomap()` maps an assigned memory BAR into a bounded uncached kernel virtual region; `dnl_pci_iounmap()` releases it. The compatibility header `compat/linux/io.h` provides a small `ioremap`/`iounmap` and read/write accessor subset. These mappings do not assign BARs or establish DMA safety.
+- Linux-style PCI source adapter: `compat/linux/pci.h` and
+  `kernel/src/compat/linux/pci.c` expose a limited `pci_driver`
+  registration/probe/remove interface, vendor/device/class/subsystem matching,
+  config-space access, BAR resource queries, device enable, bus-master control
+  and MMIO mapping. This is a source-level subset built on the DNX PCI core,
+  not Linux `struct pci_dev` binary ABI compatibility. The adapter supports
+  up to 16 drivers and 128 IDs per driver; modules must unregister drivers in
+  their exit callback.
+- Linux-style DMA subset: `compat/linux/dma-mapping.h` maps coherent and
+  physically-contiguous streaming operations to the existing x86-64 DMA layer,
+  with per-device DMA masks. No IOMMU, scatter-gather, DMA pools or non-coherent
+  cache maintenance are provided.
+- Linux module parameters: the module header emits DNX `.dnl_param` records
+  for scalar `bool`, `int`, `uint`, `long` and `ulong` parameters.
+  The loader validates writable target storage and applies bounded
+  `name=value` arguments before init. Linux `kernel_param_ops` and sysfs
+  parameter semantics are not implemented.
 - PCI limitations remain: no BAR assignment/relocation, bridge-aware enumeration policy, ACPI MCFG/ECAM, MSI/MSI-X or DMA integration. No production PCI hardware driver is bound yet.
 
 - Device registry: reference-counted named devices and operation tables.
