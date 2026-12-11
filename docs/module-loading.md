@@ -71,14 +71,12 @@ execute with kernel privilege. Only load trusted module images.
 
 ## Kernel API
 
-The initial API is declared in `modules/kmod.h`. Module source can include
-`compat/linux/module.h` for the DNX metadata and export macros. For example,
+The API is declared in `modules/kmod.h`. Module source can include
+`compat/linux/module.h` for DNX metadata and export macros. For example,
 `EXPORT_SYMBOL(my_driver_api)` publishes a normal export, while
 `EXPORT_SYMBOL_GPL(my_internal_api)` restricts the export to recognized
 GPL-compatible module licenses. These macros do not make the resulting object
 binary-compatible with Linux `modpost` output.
-
-The initial API is declared in `modules/kmod.h`:
 
 - `dnl_kmod_init()`
 - `dnl_kmod_export_symbol()`
