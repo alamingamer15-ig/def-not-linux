@@ -48,7 +48,8 @@ static void release_pages(uint32_t first, uint32_t count) {
 }
 
 void *dnl_ioremap(uint64_t physical_address, size_t length) {
-    if (!length || physical_address > UINT64_MAX - (uint64_t)length)
+    if (!physical_address || !length ||
+        physical_address > UINT64_MAX - (uint64_t)length)
         return 0;
     const uint64_t page_offset = physical_address & (DNL_PAGE_SIZE - 1u);
     const uint64_t physical_base = physical_address - page_offset;
