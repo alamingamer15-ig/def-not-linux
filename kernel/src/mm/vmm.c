@@ -486,10 +486,7 @@ int vmm_address_space_add_region(dnl_address_space_t *space,
 
 int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) {
     const uint32_t cpu = cpu_local_current_id();
-    dnl_address_space_t *active_space = cpu < DNL_MAX_CPUS
-        ? __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE) : 0;
-    if (!active_space ||
-        (__atomic_load_n(&active_space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING) || !from_user ||
+    if (cpu >= DNL_MAX_CPUS || !from_user ||
         !(error_code & 0x04u) || (error_code & 0x01u) ||
         (error_code & 0x08u) || address < DNL_USER_VIRTUAL_BASE ||
         address >= DNL_USER_VIRTUAL_LIMIT)
@@ -497,7 +494,16 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
     /* A page-fault gate clears IF; allow TLB IPIs while waiting for the VMM lock. */
     __asm__ volatile("sti" ::: "memory");
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (!__atomic_load_n(&active_space->root_physical, __ATOMIC_ACQUIRE) ||
+    /*
+     * Read the current CPU's address space only after taking vmm_lock.
+     * A fault handler can be preempted while waiting for this lock and its
+     * task may resume on another CPU; a pre-lock CPU/space snapshot is stale
+     * after such migration.
+     */
+    dnl_address_space_t *active_space =
+        __atomic_load_n(&active_spaces[cpu_local_current_id()], __ATOMIC_ACQUIRE);
+    if (!active_space ||
+        !__atomic_load_n(&active_space->root_physical, __ATOMIC_ACQUIRE) ||
         (__atomic_load_n(&active_space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
         return -1;
@@ -693,12 +699,21 @@ int vmm_address_space_activate(const dnl_address_space_t *constant_space) {
         return -1;
 
     dnl_address_space_t *space = (dnl_address_space_t *)constant_space;
-    if (address_space_get(space) != 0)
+    /*
+     * Serialize CR3 and active_spaces publication with fault handling and
+     * address-space destruction. Without this lock a fault handler could
+     * observe the old per-CPU space while the new CR3 was already installed.
+     */
+    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
+    if (address_space_get(space) != 0) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, flags);
         return -1;
+    }
     const uint64_t physical =
         __atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE);
     if (!physical) {
         address_space_put(space);
+        dnl_spin_unlock_irqrestore(&vmm_lock, flags);
         return -1;
     }
 
@@ -708,11 +723,14 @@ int vmm_address_space_activate(const dnl_address_space_t *constant_space) {
     __atomic_store_n(&active_spaces[cpu], space, __ATOMIC_RELEASE);
     if (previous)
         address_space_put(previous);
+    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
     return 0;
 }
 
 void vmm_activate_kernel(void) {
+    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
     activate_kernel_locked(cpu_local_current_id());
+    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
 }
 
 
