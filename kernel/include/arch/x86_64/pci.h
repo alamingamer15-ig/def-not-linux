@@ -14,8 +14,8 @@ typedef struct dnl_pci_driver dnl_pci_driver_t;
 typedef struct {
     uint16_t vendor;
     uint16_t device;
-    uint8_t class_code;
-    uint8_t class_mask;
+    uint32_t class_code;
+    uint32_t class_mask;
 } dnl_pci_device_id_t;
 
 typedef enum {
