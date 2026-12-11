@@ -16,7 +16,7 @@
 #define MODULE_DESCRIPTION(value) MODULE_INFO(description, value)
 #define MODULE_VERSION(value) MODULE_INFO(version, value)
 #define MODULE_ALIAS(value) MODULE_INFO(alias, value)
-#define MODULE_IMPORT_NS(namespace_name) MODULE_INFO(import_ns, #namespace_name)
+#define MODULE_IMPORT_NS(namespace_name) MODULE_INFO(import_ns, namespace_name)
 #define MODULE_FIRMWARE(value) MODULE_INFO(firmware, value)
 #define MODULE_DEVICE_TABLE(type, name)
 
