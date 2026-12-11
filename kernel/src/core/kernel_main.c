@@ -352,8 +352,13 @@ static void pci_driver_self_test(void) {
     synthetic.bars[1] = 0x00000001u;
     if (dnl_pci_bar_decode(&synthetic, 0u, &bar) != 0 ||
         !bar.valid || bar.type != DNL_PCI_BAR_MEMORY64 ||
-        !bar.prefetchable || bar.base != 0x0000000112345000ull)
-        kernel_test_halt("PCI: 64-bit BAR decoding failed");
+        !bar.prefetchable || bar.base != 0x0000000112345000ull ||
+        dnl_pci_bar_decode(&synthetic, 1u, &bar) == 0)
+        kernel_test_halt("PCI: 64-bit BAR decoding/slot validation failed");
+    synthetic.bars[0] = 0x000abc02u;
+    if (dnl_pci_bar_decode(&synthetic, 0u, &bar) != 0 ||
+        bar.type != DNL_PCI_BAR_MEMORY32 || bar.base != 0x000abc00ull)
+        kernel_test_halt("PCI: below-1-MiB BAR decoding failed");
     synthetic.bars[0] = 0x0000c001u;
     if (dnl_pci_bar_decode(&synthetic, 0u, &bar) != 0 ||
         bar.type != DNL_PCI_BAR_IO || bar.base != 0x0000c000ull)
@@ -396,10 +401,21 @@ static void dma_allocator_self_test(void) {
     data[5999] = 0x5au;
     if (data[0] != 0xa5u || data[5999] != 0x5au)
         kernel_test_halt("DMA: buffer access failed");
+    uint64_t mapped_address = 0;
+    if (dnl_dma_map_single(buffer, bytes, 0xffffffffull,
+            DNL_DMA_BIDIRECTIONAL, &mapped_address) != 0 ||
+        mapped_address != dma_address ||
+        dnl_dma_sync_single_for_device(mapped_address, bytes,
+            DNL_DMA_BIDIRECTIONAL) != 0 ||
+        dnl_dma_sync_single_for_cpu(mapped_address, bytes,
+            DNL_DMA_BIDIRECTIONAL) != 0 ||
+        dnl_dma_unmap_single(mapped_address, bytes,
+            DNL_DMA_BIDIRECTIONAL) != 0)
+        kernel_test_halt("DMA: direct mapping/synchronization failed");
     if (dnl_dma_free_coherent(buffer, bytes, dma_address) != 0 ||
         pmm_allocated_pages() != before)
         kernel_test_halt("DMA: contiguous allocation release failed");
-    serial_write("DMA: contiguous 8 KiB-aligned coherent allocation, mask and release passed\n");
+    serial_write("DMA: contiguous coherent allocation, direct mapping, synchronization and release passed\n");
 }
 
 static void kernel_backend_self_test(void) {
