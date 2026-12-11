@@ -61,6 +61,20 @@ void pic_unmask_irq(uint8_t irq) {
     }
 }
 
+void pic_mask_irq(uint8_t irq) {
+    if (irq >= 16u) return;
+    if (irq < 8u) {
+        master_mask = (uint8_t)(master_mask | (uint8_t)(1u << irq));
+        outb(PIC1_DATA, master_mask);
+    } else {
+        slave_mask = (uint8_t)(slave_mask | (uint8_t)(1u << (irq - 8u)));
+        if (slave_mask == 0xffu)
+            master_mask = (uint8_t)(master_mask | (uint8_t)(1u << 2));
+        outb(PIC2_DATA, slave_mask);
+        outb(PIC1_DATA, master_mask);
+    }
+}
+
 int pic_is_spurious(uint8_t irq) {
     if (irq == 7u) {
         outb(PIC1_COMMAND, PIC_READ_ISR);
