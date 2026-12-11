@@ -201,6 +201,78 @@ uint64_t pmm_alloc_page(void) {
     return 0;
 }
 
+static uint64_t align_page_up(uint64_t page, uint64_t alignment) {
+    const uint64_t mask = alignment - 1u;
+    if (page > UINT64_MAX - mask)
+        return UINT64_MAX;
+    return (page + mask) & ~mask;
+}
+
+static uint64_t find_contiguous_run(uint64_t first, uint64_t limit,
+                                    uint64_t count, uint64_t alignment) {
+    uint64_t candidate = align_page_up(first, alignment);
+    while (candidate < limit && count <= limit - candidate) {
+        uint64_t i = 0;
+        while (i < count) {
+            const uint64_t page = candidate + i;
+            if (page_bitmap[page >> 3] & (1u << (page & 7u)))
+                break;
+            ++i;
+        }
+        if (i == count)
+            return candidate;
+        candidate = align_page_up(candidate + i + 1u, alignment);
+        if (candidate == UINT64_MAX)
+            break;
+    }
+    return 0;
+}
+
+uint64_t pmm_alloc_contiguous(uint64_t page_count, uint64_t alignment_pages,
+                              uint64_t max_address) {
+    if (!page_count || !alignment_pages ||
+        (alignment_pages & (alignment_pages - 1u)) || !max_address)
+        return 0;
+
+    uint64_t limit = (max_address / DNL_PAGE_SIZE) + 1u;
+    if (limit > DNL_MAX_PHYSICAL_PAGES)
+        limit = DNL_MAX_PHYSICAL_PAGES;
+    if (page_count >= limit)
+        return 0;
+
+    const uint64_t flags = irq_save();
+    pmm_lock();
+
+    uint64_t start = allocation_cursor;
+    if (start >= limit)
+        start = 1u;
+    uint64_t first = find_contiguous_run(start, limit, page_count,
+                                         alignment_pages);
+    if (!first && start > 1u)
+        first = find_contiguous_run(1u, start, page_count, alignment_pages);
+    if (!first) {
+        pmm_unlock();
+        irq_restore(flags);
+        return 0;
+    }
+
+    for (uint64_t i = 0; i < page_count; ++i) {
+        const uint64_t page = first + i;
+        const uint64_t byte = page >> 3;
+        const uint8_t mask = (uint8_t)(1u << (page & 7u));
+        page_set(page, 1);
+        allocated_bitmap[byte] |= mask;
+    }
+    allocated_pages += page_count;
+    allocation_cursor = first + page_count;
+    if (allocation_cursor >= limit)
+        allocation_cursor = 1u;
+
+    pmm_unlock();
+    irq_restore(flags);
+    return first * DNL_PAGE_SIZE;
+}
+
 int pmm_free_page(uint64_t physical_address) {
     if ((physical_address & (DNL_PAGE_SIZE - 1u)) != 0 ||
         physical_address == 0 ||
