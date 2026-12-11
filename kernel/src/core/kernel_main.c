@@ -367,6 +367,52 @@ static void pci_driver_self_test(void) {
     const uint32_t count = dnl_pci_device_count();
     if (!count)
         kernel_test_halt("PCI: no functions available for driver-core test");
+
+    /* Exercise BAR sizing on real emulated hardware and verify restoration. */
+    uint32_t sized_bars = 0;
+    for (uint32_t n = 0; n < count; ++n) {
+        dnl_pci_device_t found;
+        if (dnl_pci_device_get(n, &found) != 0)
+            kernel_test_halt("PCI: device snapshot failed during BAR test");
+        uint32_t command_before = 0;
+        if (dnl_pci_config_read32(found.bus, found.device, found.function,
+                                  0x04u, &command_before) != 0)
+            kernel_test_halt("PCI: command register read failed");
+        for (uint32_t bar_index = 0; bar_index < DNL_PCI_BAR_COUNT;
+             ++bar_index) {
+            dnl_pci_bar_t decoded;
+            if (dnl_pci_bar_decode(&found, bar_index, &decoded) != 0 ||
+                decoded.type == DNL_PCI_BAR_NONE)
+                continue;
+            uint64_t bar_size = 0;
+            if (dnl_pci_bar_size(&found, bar_index, &bar_size) != 0 ||
+                !bar_size || (bar_size & (bar_size - 1u)))
+                kernel_test_halt("PCI: hardware BAR size probe failed");
+            uint32_t restored_low = 0;
+            if (dnl_pci_config_read32(found.bus, found.device, found.function,
+                    (uint8_t)(0x10u + bar_index * 4u), &restored_low) != 0 ||
+                restored_low != found.bars[bar_index])
+                kernel_test_halt("PCI: BAR probe did not restore BAR value");
+            if (decoded.type == DNL_PCI_BAR_MEMORY64) {
+                uint32_t restored_high = 0;
+                if (dnl_pci_config_read32(found.bus, found.device,
+                        found.function,
+                        (uint8_t)(0x14u + bar_index * 4u),
+                        &restored_high) != 0 ||
+                    restored_high != found.bars[bar_index + 1u])
+                    kernel_test_halt("PCI: BAR probe did not restore upper dword");
+            }
+            ++sized_bars;
+        }
+        uint32_t command_after = 0;
+        if (dnl_pci_config_read32(found.bus, found.device, found.function,
+                                  0x04u, &command_after) != 0 ||
+            (uint16_t)command_after != (uint16_t)command_before)
+            kernel_test_halt("PCI: BAR probe did not restore command register");
+    }
+    if (!sized_bars)
+        kernel_test_halt("PCI: no assigned BARs available for sizing test");
+
     pci_test_probe_count = 0;
     pci_test_remove_count = 0;
     if (dnl_pci_register_driver(&pci_test_driver) != 0 ||
