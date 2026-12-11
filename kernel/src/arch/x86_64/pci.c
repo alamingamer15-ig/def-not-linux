@@ -281,6 +281,15 @@ int dnl_pci_bar_size(const dnl_pci_device_t *device, uint32_t index,
                                header_kind == 1u ? 2u : 0u;
     if (index >= bar_count)
         return -1;
+    /* A 64-bit BAR's upper dword is not an independently probeable BAR. */
+    for (uint32_t i = 0; i < index; ++i) {
+        const uint32_t previous = device->bars[i];
+        if (!(previous & 1u) && ((previous >> 1) & 3u) == 2u) {
+            if (i + 1u == index)
+                return -1;
+            ++i;
+        }
+    }
 
     const uint8_t offset = (uint8_t)(0x10u + index * 4u);
     const uint64_t flags = dnl_spin_lock_irqsave(&config_lock);
