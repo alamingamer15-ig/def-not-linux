@@ -83,8 +83,9 @@ Linux IRQ-domain or clockevent/clocksource framework.
 6. Workqueues, completions, wait queues, timers, tasklets and bottom halves.
 7. Firmware/device-tree/ACPI resource interfaces.
 8. Networking, block, input, TTY, USB and graphics subsystem contracts.
-9. Exact module ABI, symbol CRC database, module parameters, namespace and
-   dependency handling, and real module build/load tests.
+9. Exact Linux module ABI, generated built-in symbol CRC database, string/array
+   module parameters, namespace and dependency handling, and real Linux module
+   build/load tests.
 
 Do not treat an upstream Linux driver as compatible until it has been built
 against the declared openDNX compatibility headers and exercised on a matching
