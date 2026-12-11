@@ -94,7 +94,7 @@ static void translate_scancode(uint8_t scan) {
     if (code == 0x2au) { left_shift = !released; return; }
     if (code == 0x36u) { right_shift = !released; return; }
     if (code == 0x3au && !released) { caps_lock ^= 1u; return; }
-    if (released || code >= 128u) return;
+    if (released) return;
 
     const uint32_t shifted = left_shift || right_shift;
     uint8_t character = shifted ? shifted_keymap[code] : keymap[code];
