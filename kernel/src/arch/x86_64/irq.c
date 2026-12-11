@@ -87,9 +87,8 @@ int request_irq(unsigned int irq, irq_handler_t handler,
     free_action->flags = flags;
     for (uint32_t i = 0; i <= DNL_IRQ_NAME_MAX; ++i)
         free_action->name[i] = i < name_length ? name[i] : 0;
-    dnl_spin_unlock_irqrestore(&irq_action_lock, irq_flags);
-
     pic_unmask_irq((uint8_t)irq);
+    dnl_spin_unlock_irqrestore(&irq_action_lock, irq_flags);
     return 0;
 }
 
