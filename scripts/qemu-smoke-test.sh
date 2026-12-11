@@ -22,6 +22,7 @@ run_test() {
         "Process: parent/child wait and reaping passed"
         "Device management: registration, name/ID lookup, references and removal passed"
         "Linux PCI compatibility: driver registration, ID matching, probe and remove passed"
+        "Linux workqueue: worker scheduling, callback and flush passed"
         "Threads: two process-owned threads executed and joined"
         "Process resources: per-process handles closed on exit"
         "Framebuffer: available"
