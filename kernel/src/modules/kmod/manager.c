@@ -518,9 +518,11 @@ static int module_exports_register(module_t *module,
                silently publishing a namespaced symbol as globally visible. */
             namespace_name[0] = 0;
             if (namespace_address &&
-                module_read_bounded_string(module, sections,
+                (module_read_bounded_string(module, sections,
                     namespace_address, namespace_name,
-                    sizeof(namespace_name)) != 0)
+                    sizeof(namespace_name)) != 0 ||
+                 text_length(namespace_name, sizeof(namespace_name)) >
+                    KMOD_NAMESPACE_LEN))
                 return -1;
             uint64_t symbol_crc = 0;
             if (crc_references) {
