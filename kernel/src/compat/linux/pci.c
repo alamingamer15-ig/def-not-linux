@@ -175,7 +175,7 @@ int pci_register_driver(struct pci_driver *driver) {
 
 void pci_unregister_driver(struct pci_driver *driver) {
     if (!driver || !driver->registered) return;
-    (void)dnl_pci_unregister_driver(&driver->dnx_driver);
+    if (dnl_pci_unregister_driver(&driver->dnx_driver) != 0) return;
     for (uint32_t i = 0; i < LINUX_PCI_MAX_DRIVERS; ++i)
         if (pci_drivers[i] == driver) pci_drivers[i] = 0;
     driver->registered = 0u;
