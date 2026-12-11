@@ -116,6 +116,14 @@ typedef struct {
     const void *address;
 } module_export_record_t;
 
+typedef struct {
+    const char *name;
+    void *address;
+    uint32_t type;
+    uint32_t size;
+} dnl_module_param_record_t;
+
+
 static int module_add_dependency(module_t *module, const char *name,
                                  size_t length);
 
@@ -351,6 +359,204 @@ static int module_pointer_in_section(const module_t *module,
         if (offset <= sections[i].size &&
             length <= sections[i].size - offset)
             return 1;
+    }
+    return 0;
+}
+
+
+static int module_pointer_in_writable_section(const module_t *module,
+                                               const elf64_section_t *sections,
+                                               uintptr_t pointer,
+                                               size_t length) {
+    for (uint32_t i = 0; i < module->section_count; ++i) {
+        const loaded_section_t *loaded = &module->sections[i];
+        if (!loaded->allocated || !(sections[i].flags & ELF64_SHF_WRITE) ||
+            pointer < loaded->address)
+            continue;
+        const uintptr_t offset = pointer - loaded->address;
+        if (offset <= sections[i].size &&
+            length <= sections[i].size - offset)
+            return 1;
+    }
+    return 0;
+}
+
+static int parse_module_integer(const char *value, size_t length,
+                                int signed_value, uint64_t *magnitude,
+                                int *negative) {
+    if (!value || !length || !magnitude || !negative) return -1;
+    size_t i = 0;
+    *negative = 0;
+    if (value[i] == '+' || value[i] == '-') {
+        *negative = value[i] == '-';
+        if (*negative && !signed_value) return -1;
+        if (++i == length) return -1;
+    }
+    unsigned base = 10u;
+    if (length - i > 2u && value[i] == '0' &&
+        (value[i + 1u] == 'x' || value[i + 1u] == 'X')) {
+        base = 16u;
+        i += 2u;
+    } else if (length - i > 1u && value[i] == '0') {
+        base = 8u;
+        ++i;
+    }
+    if (i == length) {
+        *magnitude = 0;
+        return 0;
+    }
+    uint64_t result = 0;
+    for (; i < length; ++i) {
+        unsigned digit;
+        const char ch = value[i];
+        if (ch >= '0' && ch <= '9') digit = (unsigned)(ch - '0');
+        else if (ch >= 'a' && ch <= 'f') digit = 10u + (unsigned)(ch - 'a');
+        else if (ch >= 'A' && ch <= 'F') digit = 10u + (unsigned)(ch - 'A');
+        else return -1;
+        if (digit >= base || result > (UINT64_MAX - digit) / base)
+            return -1;
+        result = result * base + digit;
+    }
+    *magnitude = result;
+    return 0;
+}
+
+static int module_parameter_set(const dnl_module_param_record_t *record,
+                                const char *value, size_t value_length,
+                                const module_t *module,
+                                const elf64_section_t *sections) {
+    if (!record || !record->address || !record->name ||
+        !module_pointer_in_writable_section(module, sections,
+            (uintptr_t)record->address, record->size))
+        return -1;
+    if (record->type == 1u) {
+        if (record->size != sizeof(bool)) return -1;
+        bool parsed;
+        if ((value_length == 1u &&
+             (value[0] == '1' || value[0] == 'y' || value[0] == 'Y')) ||
+            (value_length == 4u && text_equal(value, "true")) ||
+            (value_length == 2u && text_equal(value, "on")))
+            parsed = true;
+        else if ((value_length == 1u &&
+                  (value[0] == '0' || value[0] == 'n' || value[0] == 'N')) ||
+                 (value_length == 5u && text_equal(value, "false")) ||
+                 (value_length == 3u && text_equal(value, "off")))
+            parsed = false;
+        else return -1;
+        *(bool *)record->address = parsed;
+        return 0;
+    }
+
+    const int is_signed = record->type == 2u || record->type == 4u;
+    const uint32_t expected_size =
+        (record->type == 2u || record->type == 3u) ? 4u :
+        (record->type == 4u || record->type == 5u) ? 8u : 0u;
+    if (!expected_size || record->size != expected_size) return -1;
+    uint64_t magnitude;
+    int negative;
+    if (parse_module_integer(value, value_length, is_signed,
+                             &magnitude, &negative) != 0)
+        return -1;
+    if (expected_size == 4u) {
+        if (is_signed) {
+            if ((!negative && magnitude > INT32_MAX) ||
+                (negative && magnitude > (uint64_t)INT32_MAX + 1u))
+                return -1;
+            const int32_t parsed = negative
+                ? (magnitude == (uint64_t)INT32_MAX + 1u
+                    ? INT32_MIN : -(int32_t)magnitude)
+                : (int32_t)magnitude;
+            *(int32_t *)record->address = parsed;
+        } else {
+            if (magnitude > UINT32_MAX) return -1;
+            *(uint32_t *)record->address = (uint32_t)magnitude;
+        }
+    } else if (is_signed) {
+        if ((!negative && magnitude > INT64_MAX) ||
+            (negative && magnitude > (uint64_t)INT64_MAX + 1u))
+            return -1;
+        const int64_t parsed = negative
+            ? (magnitude == (uint64_t)INT64_MAX + 1u
+                ? INT64_MIN : -(int64_t)magnitude)
+            : (int64_t)magnitude;
+        *(int64_t *)record->address = parsed;
+    } else {
+        *(uint64_t *)record->address = magnitude;
+    }
+    return 0;
+}
+
+static int module_apply_parameters(const module_t *module,
+                                   const elf64_section_t *sections,
+                                   uint16_t section_count,
+                                   const char *section_names,
+                                   size_t section_names_size,
+                                   const char *parameters) {
+    if (!parameters || !parameters[0]) return 0;
+    size_t parameter_length = text_length(parameters, 256u);
+    if (parameter_length == 256u) return -1;
+    const elf64_section_t *parameter_section = 0;
+    uint32_t parameter_section_index = 0;
+    for (uint16_t i = 0; i < section_count; ++i) {
+        const char *name = elf_string(section_names, section_names_size,
+                                      sections[i].name);
+        if (!name) return -1;
+        if (text_equal(name, ".dnl_param")) {
+            parameter_section = &sections[i];
+            parameter_section_index = i;
+            break;
+        }
+    }
+    if (!parameter_section ||
+        !module->sections[parameter_section_index].allocated ||
+        parameter_section->size % sizeof(dnl_module_param_record_t))
+        return -1;
+    const dnl_module_param_record_t *records =
+        (const dnl_module_param_record_t *)
+            module->sections[parameter_section_index].address;
+    const uint32_t record_count = (uint32_t)(parameter_section->size /
+                                      sizeof(dnl_module_param_record_t));
+    if (record_count > 64u) return -1;
+    uint8_t seen[64] = {0};
+    size_t cursor = 0;
+    while (cursor < parameter_length) {
+        while (cursor < parameter_length &&
+               (parameters[cursor] == ' ' || parameters[cursor] == '\t'))
+            ++cursor;
+        if (cursor == parameter_length) break;
+        const size_t token_start = cursor;
+        while (cursor < parameter_length &&
+               parameters[cursor] != ' ' && parameters[cursor] != '\t')
+            ++cursor;
+        const size_t token_end = cursor;
+        size_t equal = token_start;
+        while (equal < token_end && parameters[equal] != '=') ++equal;
+        if (equal == token_start || equal == token_end ||
+            equal + 1u == token_end)
+            return -1;
+        const size_t name_length = equal - token_start;
+        int found = 0;
+        for (uint32_t i = 0; i < record_count; ++i) {
+            char name[64];
+            if (module_read_bounded_string(module, sections,
+                    (uintptr_t)records[i].name, name, sizeof(name)) != 0)
+                return -1;
+            if (text_length(name, sizeof(name)) != name_length)
+                continue;
+            size_t n = 0;
+            while (n < name_length && name[n] == parameters[token_start + n])
+                ++n;
+            if (n != name_length) continue;
+            if (seen[i]) return -1;
+            if (module_parameter_set(&records[i],
+                    parameters + equal + 1u, token_end - equal - 1u,
+                    module, sections) != 0)
+                return -1;
+            seen[i] = 1u;
+            found = 1;
+            break;
+        }
+        if (!found) return -1;
     }
     return 0;
 }
@@ -804,7 +1010,7 @@ static int protect_module_sections(module_t *module,
     return 0;
 }
 static int module_load_image(module_t *module, const void *module_image,
-                             size_t image_size) {
+                             size_t image_size, const char *parameters) {
     dnl_linux_module_info_t info;
     if (dnl_linux_module_inspect(module_image, image_size, &info) != DNL_KMOD_OK)
         return -1;
@@ -973,8 +1179,12 @@ static int module_load_image(module_t *module, const void *module_image,
         }
     }
     if (apply_relocations(module, image, image_size, sections,
-                          module->sections, eh_shnum, symtab_index) != 0 ||
-        protect_module_sections(module, sections) != 0)
+                          module->sections, eh_shnum, symtab_index) != 0)
+        return -1;
+    if (module_apply_parameters(module, sections, eh_shnum, section_names,
+                                (size_t)shstr->size, parameters) != 0)
+        return -1;
+    if (protect_module_sections(module, sections) != 0)
         return -1;
 
     const elf64_symbol_t *symbols =
