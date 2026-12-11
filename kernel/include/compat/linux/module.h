@@ -1,6 +1,10 @@
 #ifndef DNL_COMPAT_LINUX_MODULE_H
 #define DNL_COMPAT_LINUX_MODULE_H
 
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
 /*
  * Initial Linux module metadata compatibility.
  * This header only emits standard .modinfo strings and entry-point names.
@@ -18,6 +22,39 @@
 #define MODULE_ALIAS(value) MODULE_INFO(alias, value)
 #define MODULE_IMPORT_NS(namespace_name) MODULE_INFO(import_ns, namespace_name)
 #define MODULE_FIRMWARE(value) MODULE_INFO(firmware, value)
+#define MODULE_PARM_DESC(name, description) MODULE_INFO(parm, #name ":" description)
+
+enum {
+    DNL_MODULE_PARAM_BOOL = 1u,
+    DNL_MODULE_PARAM_INT = 2u,
+    DNL_MODULE_PARAM_UINT = 3u,
+    DNL_MODULE_PARAM_LONG = 4u,
+    DNL_MODULE_PARAM_ULONG = 5u
+};
+
+struct dnl_module_param_record {
+    const char *name;
+    void *address;
+    uint32_t type;
+    uint32_t size;
+};
+
+#define __DNL_PARAM_TYPE_bool DNL_MODULE_PARAM_BOOL
+#define __DNL_PARAM_TYPE_int DNL_MODULE_PARAM_INT
+#define __DNL_PARAM_TYPE_uint DNL_MODULE_PARAM_UINT
+#define __DNL_PARAM_TYPE_long DNL_MODULE_PARAM_LONG
+#define __DNL_PARAM_TYPE_ulong DNL_MODULE_PARAM_ULONG
+#define __DNL_PARAM_TYPE_SELECT(type) __DNL_JOIN(__DNL_PARAM_TYPE_, type)
+#define module_param_named(parameter_name, variable, type, permissions) \
+    static const struct dnl_module_param_record \
+    __DNL_JOIN(__dnl_param_, __COUNTER__) \
+    __attribute__((used, section(".dnl_param"))) = { \
+        #parameter_name, (void *)&(variable), \
+        __DNL_PARAM_TYPE_SELECT(type), (uint32_t)sizeof(variable) \
+    }
+#define module_param(variable, type, permissions) \
+    module_param_named(variable, variable, type, permissions)
+
 #define MODULE_DEVICE_TABLE(type, name)
 
 /*
