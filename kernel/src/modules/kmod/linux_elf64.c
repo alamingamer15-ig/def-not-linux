@@ -213,9 +213,14 @@ dnl_kmod_status_t dnl_linux_module_inspect(
     }
 
     if (modinfo) parse_modinfo(image, modinfo, info);
-    for (uint16_t i = 0; i < eh->shnum; ++i)
+    for (uint16_t i = 0; i < eh->shnum; ++i) {
         if (section_name_equals(section_names, section_names_size,
-                                sections[i].name, "__versions"))
+                                sections[i].name, "__versions") ||
+            section_name_equals(section_names, section_names_size,
+                                sections[i].name, "__version_ext_names") ||
+            section_name_equals(section_names, section_names_size,
+                                sections[i].name, "__version_ext_crcs"))
             info->has_modversions = 1u;
+    }
     return DNL_KMOD_OK;
 }
