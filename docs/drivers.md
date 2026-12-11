@@ -44,7 +44,8 @@ Linux IRQ-domain or clockevent/clocksource framework.
 - x86-64 PCI configuration mechanism #1: scans buses 0..255 and records up to 256 functions, including IDs, class codes, interrupt pins/lines and raw BAR values. Configuration access is serialized.
 - PCI BAR decoding and sizing: decodes already-assigned I/O, below-1-MiB, 32-bit memory and 64-bit memory BARs, including prefetchability and 64-bit slot pairing. `dnl_pci_bar_size()` temporarily disables I/O and memory decode, probes the BAR mask, and restores the original BAR dwords and command register under the serialized configuration lock. It reports size only; it does not assign or relocate resources. Driver matching supports the full 24-bit PCI class code.
 - Initial PCI driver core: fixed-capacity driver registration, vendor/device/class-mask matching, probe, binding lookup and remove/unbind callbacks. Probe/remove callbacks run outside the driver lock. Registration and removal are currently boot-time/single-CPU operations; hotplug, concurrent driver registration, parent-child device topology, managed resources and sysfs are not implemented.
-- PCI limitations remain: no BAR assignment/relocation, bridge-aware enumeration policy, bus-master enable API, ACPI MCFG/ECAM, MSI/MSI-X or DMA integration. No production PCI hardware driver is bound yet.
+- PCI device access: assigned BARs can be enabled for I/O or memory decoding, and bus mastering can be enabled explicitly. `dnl_pci_iomap()` maps an assigned memory BAR into a bounded uncached kernel virtual region; `dnl_pci_iounmap()` releases it. The compatibility header `compat/linux/io.h` provides a small `ioremap`/`iounmap` and read/write accessor subset. These mappings do not assign BARs or establish DMA safety.
+- PCI limitations remain: no BAR assignment/relocation, bridge-aware enumeration policy, ACPI MCFG/ECAM, MSI/MSI-X or DMA integration. No production PCI hardware driver is bound yet.
 
 - Device registry: reference-counted named devices and operation tables.
 - Block I/O: bounded read/write/flush interface, without a hardware bus driver.
@@ -78,7 +79,7 @@ Linux IRQ-domain or clockevent/clocksource framework.
 3. IRQ descriptors/domains, threaded handlers, MSI/MSI-X and synchronization.
 4. Expand the initial coherent/direct-map DMA support into per-device DMA ops,
    IOMMU-backed mappings, scatter-gather, DMA pools and platform cache maintenance.
-5. MMIO mapping and resource ownership.
+5. MMIO mapping is now present for assigned memory BARs through a bounded uncached mapping allocator; full resource-tree ownership, overlap arbitration and managed release remain outstanding.
 6. Workqueues, completions, wait queues, timers, tasklets and bottom halves.
 7. Firmware/device-tree/ACPI resource interfaces.
 8. Networking, block, input, TTY, USB and graphics subsystem contracts.
