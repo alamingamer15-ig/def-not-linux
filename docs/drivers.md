@@ -90,6 +90,11 @@ Linux IRQ-domain or clockevent/clocksource framework.
   `cancel_work_sync` and `destroy_workqueue`. Flags and max_active are
   currently advisory; there is no delayed-work/timer integration or parallel
   worker pool.
+- Linux completions: `init_completion`, `reinit_completion`,
+  `complete`, `complete_all`, `wait_for_completion`,
+  `try_wait_for_completion` and `completion_done` are implemented over the
+  kernel wait-queue primitive. Timeout waits and interruptible waits are not
+  implemented.
 - Timer: scheduler-tick based software timers.
 
 ## Required work before broader Linux driver ports
@@ -105,8 +110,8 @@ Linux IRQ-domain or clockevent/clocksource framework.
 4. Expand the initial coherent/direct-map DMA support into per-device DMA ops,
    IOMMU-backed mappings, scatter-gather, DMA pools and platform cache maintenance.
 5. MMIO mapping is now present for assigned memory BARs through a bounded uncached mapping allocator; full resource-tree ownership, overlap arbitration and managed release remain outstanding.
-6. Workqueue compatibility is present as a single-worker subset; completions,
-   delayed work, tasklets and bottom halves remain outstanding.
+6. Workqueue and basic completion subsets are present; delayed work, timeout/
+   interruptible completion waits, tasklets and bottom halves remain outstanding.
 7. Firmware/device-tree/ACPI resource interfaces.
 8. Networking, block, input, TTY, USB and graphics subsystem contracts.
 9. Exact Linux module ABI, generated built-in symbol CRC database, string/array
