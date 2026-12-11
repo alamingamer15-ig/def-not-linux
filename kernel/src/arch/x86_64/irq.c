@@ -158,10 +158,11 @@ void irq_dispatch(const dnl_interrupt_frame_t *frame) {
         return;
     }
 
-    dnl_irq_handler_t legacy_handler = handlers[irq];
+    dnl_irq_handler_t legacy_handler;
     dnl_irq_snapshot_t snapshot[DNL_IRQ_ACTIONS_PER_LINE];
     uint32_t snapshot_count = 0;
     const uint64_t flags = dnl_spin_lock_irqsave(&irq_action_lock);
+    legacy_handler = handlers[irq];
     for (uint32_t i = 0; i < DNL_IRQ_ACTIONS_PER_LINE; ++i) {
         dnl_irq_action_t *action = &actions[irq][i];
         if (!action->handler) continue;
