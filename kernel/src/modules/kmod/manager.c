@@ -12,6 +12,7 @@
 #include "mm/ioremap.h"
 #include "mm/dma.h"
 #include "arch/x86_64/pci.h"
+#include "compat/linux/pci.h"
 
 #define ELF64_SHF_WRITE 0x1ull
 #define ELF64_SHF_ALLOC 0x2ull
@@ -1313,6 +1314,19 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(dnl_pci_set_master);
     EXPORT_KERNEL_SYMBOL(dnl_pci_iomap);
     EXPORT_KERNEL_SYMBOL(dnl_pci_iounmap);
+    EXPORT_KERNEL_SYMBOL(pci_register_driver);
+    EXPORT_KERNEL_SYMBOL(pci_unregister_driver);
+    EXPORT_KERNEL_SYMBOL(pci_enable_device);
+    EXPORT_KERNEL_SYMBOL(pci_set_master);
+    EXPORT_KERNEL_SYMBOL(pci_iomap);
+    EXPORT_KERNEL_SYMBOL(pci_iounmap);
+    EXPORT_KERNEL_SYMBOL(pci_resource_start);
+    EXPORT_KERNEL_SYMBOL(pci_resource_len);
+    EXPORT_KERNEL_SYMBOL(pci_read_config_byte);
+    EXPORT_KERNEL_SYMBOL(pci_read_config_word);
+    EXPORT_KERNEL_SYMBOL(pci_read_config_dword);
+    EXPORT_KERNEL_SYMBOL(pci_write_config_word);
+    EXPORT_KERNEL_SYMBOL(pci_write_config_dword);
 #undef EXPORT_KERNEL_SYMBOL
     return 0;
 }
