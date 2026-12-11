@@ -8,6 +8,7 @@
 #include "device/device.h"
 #include "fs/block.h"
 #include "fs/partition.h"
+#include <stdbool.h>
 #include "mm/ioremap.h"
 #include "mm/dma.h"
 #include "arch/x86_64/pci.h"
@@ -364,6 +365,17 @@ static int module_pointer_in_section(const module_t *module,
 }
 
 
+static int module_read_bounded_string(const module_t *module,
+                                      const elf64_section_t *sections,
+                                      uintptr_t address, char *out,
+                                      size_t capacity);
+static int parameter_slice_equals(const char *value, size_t length,
+                                  const char *expected) {
+    size_t n = 0;
+    while (n < length && expected[n] && value[n] == expected[n]) ++n;
+    return n == length && expected[n] == '\\0';
+}
+
 static int module_pointer_in_writable_section(const module_t *module,
                                                const elf64_section_t *sections,
                                                uintptr_t pointer,
@@ -434,13 +446,13 @@ static int module_parameter_set(const dnl_module_param_record_t *record,
         bool parsed;
         if ((value_length == 1u &&
              (value[0] == '1' || value[0] == 'y' || value[0] == 'Y')) ||
-            (value_length == 4u && text_equal(value, "true")) ||
-            (value_length == 2u && text_equal(value, "on")))
+            (value_length == 4u && parameter_slice_equals(value, value_length, "true")) ||
+            (value_length == 2u && parameter_slice_equals(value, value_length, "on")))
             parsed = true;
         else if ((value_length == 1u &&
                   (value[0] == '0' || value[0] == 'n' || value[0] == 'N')) ||
-                 (value_length == 5u && text_equal(value, "false")) ||
-                 (value_length == 3u && text_equal(value, "off")))
+                 (value_length == 5u && parameter_slice_equals(value, value_length, "false")) ||
+                 (value_length == 3u && parameter_slice_equals(value, value_length, "off")))
             parsed = false;
         else return -1;
         *(bool *)record->address = parsed;
