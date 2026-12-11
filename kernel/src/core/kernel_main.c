@@ -10,6 +10,7 @@
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/apic.h"
 #include "arch/x86_64/pci.h"
+#include "compat/linux/pci.h"
 #include "modules/smp.h"
 #include "modules/linux_elf64.h"
 #include "modules/kmod.h"
@@ -345,6 +346,29 @@ static dnl_pci_driver_t pci_test_driver = {
     "dnl-pci-selftest", pci_test_ids, 1u,
     pci_test_probe, pci_test_remove
 };
+static uint32_t linux_pci_probe_count;
+static uint32_t linux_pci_remove_count;
+static int linux_pci_test_probe(struct pci_dev *device,
+                               const struct pci_device_id *id) {
+    if (!device || !device->dnx || !id) return -1;
+    ++linux_pci_probe_count;
+    return 0;
+}
+static void linux_pci_test_remove(struct pci_dev *device) {
+    if (device) ++linux_pci_remove_count;
+}
+static const struct pci_device_id linux_pci_test_ids[] = {
+    { .vendor = PCI_ANY_ID, .device = PCI_ANY_ID,
+      .subvendor = PCI_ANY_ID, .subdevice = PCI_ANY_ID },
+    {0}
+};
+static struct pci_driver linux_pci_test_driver = {
+    .name = "linux-pci-selftest",
+    .id_table = linux_pci_test_ids,
+    .probe = linux_pci_test_probe,
+    .remove = linux_pci_test_remove
+};
+
 static void pci_driver_self_test(void) {
     dnl_pci_device_t synthetic = {0};
     dnl_pci_bar_t bar;
@@ -428,6 +452,15 @@ static void pci_driver_self_test(void) {
         pci_test_remove_count != count)
         kernel_test_halt("PCI: driver remove/unbind failed");
     serial_write("PCI: I/O/64-bit BAR decoding, wildcard matching, probe, binding, remove and unbind passed\n");
+    linux_pci_probe_count = 0;
+    linux_pci_remove_count = 0;
+    if (pci_register_driver(&linux_pci_test_driver) != 0 ||
+        linux_pci_probe_count != count)
+        kernel_test_halt("Linux PCI: adapter registration/probe failed");
+    pci_unregister_driver(&linux_pci_test_driver);
+    if (linux_pci_remove_count != count)
+        kernel_test_halt("Linux PCI: adapter remove/unbind failed");
+    serial_write("Linux PCI compatibility: driver registration, ID matching, probe and remove passed\n");
 }
 
 static void dma_allocator_self_test(void) {
