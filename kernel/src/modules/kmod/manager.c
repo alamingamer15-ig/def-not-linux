@@ -373,7 +373,7 @@ static int parameter_slice_equals(const char *value, size_t length,
                                   const char *expected) {
     size_t n = 0;
     while (n < length && expected[n] && value[n] == expected[n]) ++n;
-    return n == length && expected[n] == '\\0';
+    return n == length && expected[n] == '\0';
 }
 
 static int module_pointer_in_writable_section(const module_t *module,
@@ -659,7 +659,7 @@ static int module_exports_register(module_t *module,
             if (!name_length || name_length >= 128u ||
                 !module_pointer_in_section(module, sections,
                     name_address + name_length, 1u, 0) ||
-                ((const char *)name_address)[name_length] != '\\0' ||
+                ((const char *)name_address)[name_length] != '\0' ||
                 symbol_add((const char *)name_address, symbol_address,
                            flags, "", module->name, 0) != 0)
                 return -1;
