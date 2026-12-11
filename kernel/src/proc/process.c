@@ -219,14 +219,18 @@ int process_create_user(uint64_t parent_pid, const uint8_t *image,
         return -1;
     }
 
+    /*
+     * Keep the task on the creator CPU until its address space, process
+     * identity and VFS state are fully published. A remote CPU must not run
+     * it between scheduler_create_task() and scheduler_configure_task().
+     */
+    const uint64_t creator_affinity = 1ull << scheduler_current_cpu_id();
     const int task_id = scheduler_create_task(process_task_entry, process,
-                                               priority, 1ull);
+                                               priority, creator_affinity);
     if (task_id < 0 ||
         scheduler_configure_task((uint64_t)task_id, &process->address_space,
             (uint64_t)(uintptr_t)(process->kernel_interrupt_stack +
-                                  sizeof(process->kernel_interrupt_stack))) != 0 ||
-        scheduler_set_affinity((uint64_t)task_id,
-                               cpu_local_online_mask()) != 0) {
+                                  sizeof(process->kernel_interrupt_stack))) != 0) {
         if (task_id > 0)
             (void)scheduler_terminate_task((uint64_t)task_id);
         vmm_address_space_destroy(&process->address_space);
@@ -244,6 +248,15 @@ int process_create_user(uint64_t parent_pid, const uint8_t *image,
         return -1;
     }
     *pid_out = process->pid;
+    if (scheduler_set_affinity((uint64_t)task_id,
+                               cpu_local_online_mask()) != 0) {
+        *pid_out = 0;
+        (void)scheduler_terminate_task((uint64_t)task_id);
+        vmm_address_space_destroy(&process->address_space);
+        clear_process(process);
+        irq_restore(flags);
+        return -1;
+    }
     irq_restore(flags);
     return 0;
 }
@@ -424,14 +437,18 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
         stack_words[i] = 0;
     process->user_stack_top = initial_stack;
 
+    /*
+     * Keep the task on the creator CPU until its address space, process
+     * identity and VFS state are fully published. A remote CPU must not run
+     * it between scheduler_create_task() and scheduler_configure_task().
+     */
+    const uint64_t creator_affinity = 1ull << scheduler_current_cpu_id();
     const int task_id = scheduler_create_task(process_task_entry, process,
-                                               priority, 1ull);
+                                               priority, creator_affinity);
     if (task_id < 0 ||
         scheduler_configure_task((uint64_t)task_id, &process->address_space,
             (uint64_t)(uintptr_t)(process->kernel_interrupt_stack +
-                                  sizeof(process->kernel_interrupt_stack))) != 0 ||
-        scheduler_set_affinity((uint64_t)task_id,
-                               cpu_local_online_mask()) != 0) {
+                                  sizeof(process->kernel_interrupt_stack))) != 0) {
         if (task_id > 0)
             (void)scheduler_terminate_task((uint64_t)task_id);
         vmm_address_space_destroy(&process->address_space);
@@ -449,6 +466,15 @@ int process_create_user_elf(uint64_t parent_pid, const uint8_t *image,
         return -1;
     }
     *pid_out = process->pid;
+    if (scheduler_set_affinity((uint64_t)task_id,
+                               cpu_local_online_mask()) != 0) {
+        *pid_out = 0;
+        (void)scheduler_terminate_task((uint64_t)task_id);
+        vmm_address_space_destroy(&process->address_space);
+        clear_process(process);
+        irq_restore(irq_flags);
+        return -1;
+    }
     irq_restore(irq_flags);
     return 0;
 }
