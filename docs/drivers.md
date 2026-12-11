@@ -57,6 +57,11 @@ Linux IRQ-domain or clockevent/clocksource framework.
   `spin_lock`, `spin_unlock`, `spin_trylock`, and IRQ-save variants map to
   the kernel's atomic spinlock implementation. Lockdep, queued spinlocks,
   bottom-half locking and the wider Linux locking API are not implemented.
+- DMA: a first x86-64 coherent-buffer allocator backed by physically contiguous,
+  page-aligned PMM runs. It enforces an inclusive device DMA mask, zeroes buffers,
+  and returns an identity-mapped CPU pointer plus physical DMA address. This is
+  not a Linux DMA API port: there is no IOMMU, streaming map/unmap, scatter-gather,
+  DMA pool, cache-maintenance abstraction or per-device DMA ops.
 - Timer: scheduler-tick based software timers.
 
 ## Required work before broader Linux driver ports
@@ -69,7 +74,8 @@ Linux IRQ-domain or clockevent/clocksource framework.
    parent/child topology, device references, devres, sysfs-like attributes,
    concurrency-safe lifecycle and hotplug.
 3. IRQ descriptors/domains, threaded handlers, MSI/MSI-X and synchronization.
-4. DMA mapping/coherency APIs, IOMMU policy, scatter-gather and DMA pools.
+4. Expand the initial coherent DMA allocator into per-device DMA ops, streaming
+   map/unmap, scatter-gather, DMA pools, cache maintenance and IOMMU policy.
 5. MMIO mapping and resource ownership.
 6. Workqueues, completions, wait queues, timers, tasklets and bottom halves.
 7. Firmware/device-tree/ACPI resource interfaces.
