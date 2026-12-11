@@ -30,6 +30,7 @@
 #include "sync/rwlock.h"
 #include "fs/vfs.h"
 #include "drivers/serial/uart16550.h"
+#include "drivers/input/ps2_keyboard.h"
 #include <stdint.h>
 
 static _Noreturn void kernel_test_halt(const char *reason);
@@ -266,6 +267,12 @@ static void device_self_test(void) {
     if (!uart || uart->device_class != DNL_DEVICE_CLASS_CHARACTER)
         kernel_test_halt("Device: UART driver was not registered");
     dnl_device_put(uart);
+    dnl_device_t *keyboard = dnl_device_find_ref("keyboard0");
+    if (keyboard) {
+        if (keyboard->device_class != DNL_DEVICE_CLASS_INPUT)
+            kernel_test_halt("Device: keyboard class mismatch");
+        dnl_device_put(keyboard);
+    }
     if (dnl_device_init(&device, "test-console", DNL_DEVICE_CLASS_CHARACTER,
                         &ops, 0) != 0)
         kernel_test_halt("Device: initialization failed");
@@ -1328,6 +1335,10 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_init();
     serial_write("[BOOT] 16550 UART driver initialized; ttyS0 registered\n");
     serial_write("[BOOT] validated BootInfo; entering x86_64 initialization\n");
+    if (dnl_ps2_keyboard_init() == 0)
+        serial_write("[INPUT] polling PS/2 keyboard registered as keyboard0\n");
+    else
+        serial_write("[INPUT] PS/2 keyboard controller unavailable\n");
     screen_boot_message(info->framebuffer);
     serial_write("[BOOT] framebuffer console: ");
     serial_write(info->framebuffer ? "available\n" : "unavailable\n");
