@@ -11,11 +11,13 @@ Code inspiration: Linux Kernel (at kernel.org or Linus's kernel repository)
 
 ## Drivers and compatibility
 
-The project is Linux-first at the userspace ABI level, but Linux kernel-driver
-compatibility is a separate, substantially larger goal. Driver code is not
-automatically interchangeable: any future reuse or port must preserve its
-original copyright and license notices and comply with the applicable license.
-This project does not claim that Linux drivers are currently supported.
+The project is Linux-first at the userspace ABI level. It now has an initial
+in-tree x86-64 8250/16550 polling UART driver registered as `ttyS0`, used by
+the kernel console and basic Linux console syscalls. This is not a port of the
+Linux serial8250 driver and does not imply general Linux driver compatibility.
+Any reuse or port of upstream driver code must preserve its original copyright
+and license notices and comply with the applicable license. See
+[docs/drivers.md](docs/drivers.md) for the compatibility roadmap.
 
 The long-term reliability goal is fault containment: a failed driver or
 userspace component should not automatically take down the kernel. That
