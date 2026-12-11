@@ -21,6 +21,7 @@ run_test() {
         "Ring 3: user-mode execution confirmed"
         "Process: parent/child wait and reaping passed"
         "Device management: registration, name/ID lookup, references and removal passed"
+        "Linux PCI compatibility: driver registration, ID matching, probe and remove passed"
         "Threads: two process-owned threads executed and joined"
         "Process resources: per-process handles closed on exit"
         "Framebuffer: available"
