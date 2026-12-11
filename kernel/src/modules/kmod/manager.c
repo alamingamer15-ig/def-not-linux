@@ -256,6 +256,25 @@ static void module_exports_remove(const char *owner) {
     unlock_manager(lock);
 }
 
+static int module_pointer_in_section(const module_t *module,
+                                       const elf64_section_t *sections,
+                                       uintptr_t pointer, size_t length,
+                                       int executable_only) {
+    for (uint32_t i = 0; i < module->section_count; ++i) {
+        const loaded_section_t *loaded = &module->sections[i];
+        if (!loaded->allocated ||
+            (executable_only &&
+             !(sections[i].flags & ELF64_SHF_EXECINSTR)))
+            continue;
+        if (pointer < loaded->address) continue;
+        const uintptr_t offset = pointer - loaded->address;
+        if (offset <= sections[i].size &&
+            length <= sections[i].size - offset)
+            return 1;
+    }
+    return 0;
+}
+
 static int module_exports_register(module_t *module,
                                    const uint8_t *image,
                                    size_t image_size,
@@ -287,8 +306,25 @@ static int module_exports_register(module_t *module,
         const size_t count = (size_t)(sections[i].size /
                                       sizeof(module_export_record_t));
         for (size_t n = 0; n < count; ++n) {
-            if (!records[n].name || !records[n].address ||
-                symbol_add(records[n].name, (uintptr_t)records[n].address,
+            const uintptr_t name_address = (uintptr_t)records[n].name;
+            const uintptr_t symbol_address = (uintptr_t)records[n].address;
+            if (!name_address || !symbol_address ||
+                !module_pointer_in_section(module, sections, name_address,
+                                           1u, 0) ||
+                !module_pointer_in_section(module, sections, symbol_address,
+                                           1u, 1))
+                return -1;
+            size_t name_length = 0;
+            while (name_length < 128u &&
+                   module_pointer_in_section(module, sections,
+                       name_address + name_length, 1u, 0) &&
+                   ((const char *)name_address)[name_length])
+                ++name_length;
+            if (!name_length || name_length >= 128u ||
+                !module_pointer_in_section(module, sections,
+                    name_address + name_length, 1u, 0) ||
+                ((const char *)name_address)[name_length] != '\\0' ||
+                symbol_add((const char *)name_address, symbol_address,
                            flags, module->name) != 0)
                 return -1;
         }
