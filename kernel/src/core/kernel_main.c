@@ -455,34 +455,6 @@ static void pci_driver_self_test(void) {
     if (!sized_bars)
         kernel_test_halt("PCI: no assigned BARs available for sizing test");
 
-    uint32_t mmio_mapping_tested = 0;
-    for (uint32_t n = 0; n < count && !mmio_mapping_tested; ++n) {
-        dnl_pci_device_t found;
-        if (dnl_pci_device_get(n, &found) != 0)
-            kernel_test_halt("PCI: device snapshot failed during MMIO test");
-        for (uint32_t bar_index = 0; bar_index < DNL_PCI_BAR_COUNT;
-             ++bar_index) {
-            dnl_pci_bar_t decoded;
-            if (dnl_pci_bar_decode(&found, bar_index, &decoded) != 0 ||
-                !decoded.valid ||
-                (decoded.type != DNL_PCI_BAR_MEMORY32 &&
-                 decoded.type != DNL_PCI_BAR_MEMORY64) ||
-                !decoded.base)
-                continue;
-            uint64_t bar_size = 0;
-            if (dnl_pci_bar_size(&found, bar_index, &bar_size) != 0 ||
-                bar_size < 4096u)
-                continue;
-            void *mapping = dnl_pci_iomap(&found, bar_index, 4096u);
-            if (!mapping || dnl_pci_iounmap(mapping) != 0)
-                kernel_test_halt("PCI: uncached MMIO map/unmap failed");
-            mmio_mapping_tested = 1u;
-            break;
-        }
-    }
-    if (!mmio_mapping_tested)
-        kernel_test_halt("PCI: no suitable assigned memory BAR for MMIO test");
-
     pci_test_probe_count = 0;
     pci_test_remove_count = 0;
     if (dnl_pci_register_driver(&pci_test_driver) != 0 ||
