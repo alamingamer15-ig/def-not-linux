@@ -36,16 +36,21 @@ static inline int dma_set_mask_and_coherent(struct device *device,
 }
 
 
-static inline uint64_t dnl_linux_device_dma_mask(struct device *device) {
+static inline uint64_t dnl_linux_device_streaming_dma_mask(
+    struct device *device) {
+    return device && device->dma_mask ? *device->dma_mask : 0;
+}
+static inline uint64_t dnl_linux_device_coherent_dma_mask(
+    struct device *device) {
     if (!device) return 0;
     if (device->coherent_dma_mask) return device->coherent_dma_mask;
-    return device->dma_mask ? *device->dma_mask : 0;
+    return dnl_linux_device_streaming_dma_mask(device);
 }
 
 static inline void *dma_alloc_coherent(struct device *device, size_t size,
                                        dma_addr_t *handle, gfp_t flags) {
     (void)flags;
-    const uint64_t mask = dnl_linux_device_dma_mask(device);
+    const uint64_t mask = dnl_linux_device_coherent_dma_mask(device);
     if (!mask) return 0;
     return dnl_dma_alloc_coherent(size, 4096u, mask, handle);
 }
@@ -58,7 +63,7 @@ static inline void dma_free_coherent(struct device *device, size_t size,
 
 static inline dma_addr_t dma_map_single(struct device *device, void *address,
                                         size_t size, int direction) {
-    const uint64_t mask = dnl_linux_device_dma_mask(device);
+    const uint64_t mask = dnl_linux_device_streaming_dma_mask(device);
     uint64_t handle = 0;
     if (!mask || direction < DMA_BIDIRECTIONAL ||
         direction > DMA_FROM_DEVICE ||
