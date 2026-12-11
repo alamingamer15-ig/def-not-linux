@@ -363,7 +363,7 @@ static void kernel_backend_self_test(void) {
     spin_unlock(&linux_spin);
     spin_lock_irqsave(&linux_spin, linux_irq_flags);
     spin_unlock_irqrestore(&linux_spin, linux_irq_flags);
-    serial_write("Linux spinlock API: init, lock, trylock and IRQ-save passed\\n");
+    serial_write("Linux spinlock API: init, lock, trylock and IRQ-save passed\n");
 
     dnl_rwlock_init(&rw);
     dnl_rwlock_read_lock(&rw);
