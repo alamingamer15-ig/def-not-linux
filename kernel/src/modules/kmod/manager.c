@@ -81,7 +81,16 @@ typedef struct {
     char name[128];
     uintptr_t address;
     uint32_t flags;
+    char owner[KMOD_MAX_NAME + 1u]; /* Empty for a kernel-owned export. */
 } exported_symbol_t;
+
+typedef struct {
+    const char *name;
+    const void *address;
+} module_export_record_t;
+
+static int module_add_dependency(module_t *module, const char *name,
+                                 size_t length);
 
 static module_t modules[DNL_KMOD_MAX_MODULES];
 static exported_symbol_t exported_symbols[DNL_KMOD_MAX_SYMBOLS];
@@ -176,7 +185,8 @@ static exported_symbol_t *symbol_find_locked(const char *name) {
             return &exported_symbols[i];
     return 0;
 }
-static int symbol_add(const char *name, uintptr_t address, uint32_t flags) {
+static int symbol_add(const char *name, uintptr_t address, uint32_t flags,
+                       const char *owner) {
     if (!name || !name[0] || !address ||
         text_length(name, sizeof(exported_symbols[0].name)) >=
             sizeof(exported_symbols[0].name) ||
@@ -192,12 +202,14 @@ static int symbol_add(const char *name, uintptr_t address, uint32_t flags) {
               sizeof(symbol->name) - 1u);
     symbol->address = address;
     symbol->flags = flags;
+    text_copy(symbol->owner, sizeof(symbol->owner), owner ? owner : "",
+              KMOD_MAX_NAME);
     unlock_manager(lock);
     return 0;
 }
 int dnl_kmod_export_symbol(const char *name, uintptr_t address, uint32_t flags) {
     if (!manager_ready) return -1;
-    return symbol_add(name, address, flags);
+    return symbol_add(name, address, flags, 0);
 }
 static int gpl_compatible(const char *license) {
     return text_equal(license, "GPL") ||
@@ -206,17 +218,117 @@ static int gpl_compatible(const char *license) {
            text_equal(license, "Dual BSD/GPL") ||
            text_equal(license, "Dual MIT/GPL");
 }
-static int module_symbol(const char *name, const char *license,
+static int module_symbol(module_t *requester, const char *name,
                          uintptr_t *address) {
+    char owner[KMOD_MAX_NAME + 1u];
     uint64_t lock = lock_manager();
     exported_symbol_t *symbol = symbol_find_locked(name);
     if (!symbol || ((symbol->flags & DNL_KMOD_SYMBOL_GPL_ONLY) &&
-                    !gpl_compatible(license))) {
+                    !gpl_compatible(requester->license))) {
         unlock_manager(lock);
         return -1;
     }
     *address = symbol->address;
+    text_copy(owner, sizeof(owner), symbol->owner, KMOD_MAX_NAME);
     unlock_manager(lock);
+    if (owner[0] &&
+        module_add_dependency(requester, owner, text_length(owner, sizeof(owner))) != 0)
+        return -1;
+    return 0;
+}
+
+static void module_exports_remove(const char *owner) {
+    if (!owner || !owner[0]) return;
+    uint64_t lock = lock_manager();
+    uint32_t out = 0;
+    for (uint32_t i = 0; i < exported_count; ++i) {
+        if (text_equal(exported_symbols[i].owner, owner))
+            continue;
+        if (out != i)
+            exported_symbols[out] = exported_symbols[i];
+        ++out;
+    }
+    while (exported_count > out) {
+        --exported_count;
+        zero_bytes(&exported_symbols[exported_count],
+                   sizeof(exported_symbols[exported_count]));
+    }
+    unlock_manager(lock);
+}
+
+static int module_pointer_in_section(const module_t *module,
+                                       const elf64_section_t *sections,
+                                       uintptr_t pointer, size_t length,
+                                       int executable_only) {
+    for (uint32_t i = 0; i < module->section_count; ++i) {
+        const loaded_section_t *loaded = &module->sections[i];
+        if (!loaded->allocated ||
+            (executable_only &&
+             !(sections[i].flags & ELF64_SHF_EXECINSTR)))
+            continue;
+        if (pointer < loaded->address) continue;
+        const uintptr_t offset = pointer - loaded->address;
+        if (offset <= sections[i].size &&
+            length <= sections[i].size - offset)
+            return 1;
+    }
+    return 0;
+}
+
+static int module_exports_register(module_t *module,
+                                   const uint8_t *image,
+                                   size_t image_size,
+                                   const elf64_section_t *sections,
+                                   uint16_t section_count) {
+    const uint16_t shstr_index = *(const uint16_t *)(image + 62u);
+    if (shstr_index >= section_count) return -1;
+    const elf64_section_t *shstr = &sections[shstr_index];
+    if (shstr->type != ELF64_SHT_STRTAB ||
+        !range_valid(image_size, shstr->offset, shstr->size))
+        return -1;
+    const char *names = (const char *)(image + shstr->offset);
+    for (uint16_t i = 0; i < section_count; ++i) {
+        const char *section_name = elf_string(names, (size_t)shstr->size,
+                                               sections[i].name);
+        if (!section_name) return -1;
+        uint32_t flags = 0;
+        if (text_equal(section_name, ".dnl_export"))
+            flags = 0;
+        else if (text_equal(section_name, ".dnl_export_gpl"))
+            flags = DNL_KMOD_SYMBOL_GPL_ONLY;
+        else
+            continue;
+        if (!module->sections[i].allocated ||
+            sections[i].size % sizeof(module_export_record_t))
+            return -1;
+        const module_export_record_t *records =
+            (const module_export_record_t *)module->sections[i].address;
+        const size_t count = (size_t)(sections[i].size /
+                                      sizeof(module_export_record_t));
+        for (size_t n = 0; n < count; ++n) {
+            const uintptr_t name_address = (uintptr_t)records[n].name;
+            const uintptr_t symbol_address = (uintptr_t)records[n].address;
+            if (!name_address || !symbol_address ||
+                !module_pointer_in_section(module, sections, name_address,
+                                           1u, 0) ||
+                !module_pointer_in_section(module, sections, symbol_address,
+                                           1u, 1))
+                return -1;
+            size_t name_length = 0;
+            while (name_length < 128u &&
+                   module_pointer_in_section(module, sections,
+                       name_address + name_length, 1u, 0) &&
+                   ((const char *)name_address)[name_length])
+                ++name_length;
+            if (!name_length || name_length >= 128u ||
+                !module_pointer_in_section(module, sections,
+                    name_address + name_length, 1u, 0) ||
+                ((const char *)name_address)[name_length] != '\\0' ||
+                symbol_add((const char *)name_address, symbol_address,
+                           flags, module->name) != 0)
+                return -1;
+        }
+    }
     return 0;
 }
 static int arena_allocate(uint32_t pages, uint64_t alignment,
@@ -354,7 +466,7 @@ static int resolve_module_symbol(module_t *module,
     if (symbol->section_index == ELF64_SHN_UNDEF) {
         const char *name = elf_string(strings, strings_size, symbol->name);
         if (!name || !name[0]) return -1;
-        if (module_symbol(name, module->license, result) == 0)
+        if (module_symbol(module, name, result) == 0)
             return 0;
         if (ELF64_ST_BIND(symbol->info) == ELF64_STB_WEAK) {
             *result = 0;
@@ -597,6 +709,9 @@ static int module_load_image(module_t *module, const void *module_image,
         if (init_function() != 0)
             return -1;
     }
+    if (module_exports_register(module, image, image_size,
+                                sections, eh_shnum) != 0)
+        return -1;
     return 0;
 }
 
@@ -612,7 +727,7 @@ int dnl_kmod_init(void) {
     manager_ready = 1;
     /* Small, explicit DNX kernel ABI. Linux-only symbols are not fabricated. */
 #define EXPORT_KERNEL_SYMBOL(fn) \
-    (void)symbol_add(#fn, (uintptr_t)(fn), 0)
+    (void)symbol_add(#fn, (uintptr_t)(fn), 0, 0)
     EXPORT_KERNEL_SYMBOL(dnl_device_init);
     EXPORT_KERNEL_SYMBOL(dnl_device_register);
     EXPORT_KERNEL_SYMBOL(dnl_device_unregister);
@@ -687,6 +802,7 @@ int dnl_kmod_load(const void *image, size_t image_size,
 
     const int result = module_load_image(module, image, image_size);
     if (result != 0) {
+        module_exports_remove(module->name);
         module_memory_release(module);
         module_dependencies_release(module);
         lock = lock_manager();
@@ -715,6 +831,8 @@ int dnl_kmod_unload(const char *name) {
     module->state = DNL_KMOD_STATE_GOING;
     unlock_manager(lock);
 
+    /* Stop future symbol lookups before running exit code or freeing pages. */
+    module_exports_remove(module->name);
     if (module->exit_function)
         module->exit_function();
     module_dependencies_release(module);

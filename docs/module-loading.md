@@ -22,8 +22,12 @@ memory manager. It provides:
   remains read-only. Writable+executable sections are rejected.
 - Kernel symbol lookup, including GPL-only exports and basic GPL-compatible
   license checks.
-- Module metadata, dependency checks against already-loaded modules, init and
-  exit callbacks, reference counting, and unloading.
+- DNX module-to-module symbol exports through `.dnl_export` and
+  `.dnl_export_gpl` records. Importing a module-owned symbol acquires a
+  reference to its provider and records an automatic dependency.
+- Module metadata, declared and symbol-derived dependency checks against
+  already-loaded modules, init and exit callbacks, reference counting, and
+  unloading.
 - Cleanup of allocated module pages when loading fails or a module unloads.
 
 The core loader accepts a resident image pointer in kernel memory.
@@ -51,7 +55,8 @@ than being accepted with unresolved references.
 
 Not implemented yet:
 
-- Linux module symbol exports/imports between loaded modules.
+- Linux `__ksymtab` binary compatibility; DNX currently uses its own
+  `EXPORT_SYMBOL` / `EXPORT_SYMBOL_GPL` record format.
 - Full Linux `__versions` CRC validation and kernel `vermagic` equivalence.
 - Module signatures, compressed modules, and extended ELF section features.
 - Linux driver core, PCI enumeration/binding, IRQ registration, DMA APIs,
@@ -66,7 +71,12 @@ execute with kernel privilege. Only load trusted module images.
 
 ## Kernel API
 
-The initial API is declared in `modules/kmod.h`:
+The API is declared in `modules/kmod.h`. Module source can include
+`compat/linux/module.h` for DNX metadata and export macros. For example,
+`EXPORT_SYMBOL(my_driver_api)` publishes a normal export, while
+`EXPORT_SYMBOL_GPL(my_internal_api)` restricts the export to recognized
+GPL-compatible module licenses. These macros do not make the resulting object
+binary-compatible with Linux `modpost` output.
 
 - `dnl_kmod_init()`
 - `dnl_kmod_export_symbol()`
