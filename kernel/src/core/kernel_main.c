@@ -9,6 +9,7 @@
 #include "arch/x86_64/pic.h"
 #include "arch/x86_64/pit.h"
 #include "arch/x86_64/apic.h"
+#include "arch/x86_64/pci.h"
 #include "modules/smp.h"
 #include "modules/linux_elf64.h"
 #include "modules/kmod.h"
@@ -1417,6 +1418,12 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     interrupts_init();
     serial_write("[IRQ] remapping legacy PIC\n");
     pic_init();
+    serial_write("[PCI] scanning configuration space (legacy mechanism #1)\n");
+    if (dnl_pci_init() != 0)
+        kernel_test_halt("PCI: enumeration exceeded device capacity");
+    serial_write("[PCI] discovered devices: ");
+    serial_u64(dnl_pci_device_count());
+    serial_write("\n");
     irq_registration_self_test();
     serial_write("[IRQ] probing local APIC\n");
     const int apic_ready = lapic_init();
