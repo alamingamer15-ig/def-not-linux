@@ -1,4 +1,5 @@
 #include "modules/kmod.h"
+#include "compat/linux/interrupt.h"
 #include "compat/linux/version.h"
 #include "mm/pmm.h"
 #include "mm/vmm.h"
@@ -1056,6 +1057,9 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(kfree);
     EXPORT_KERNEL_SYMBOL(dnl_kmod_get);
     EXPORT_KERNEL_SYMBOL(dnl_kmod_put);
+    EXPORT_KERNEL_SYMBOL(request_irq);
+    EXPORT_KERNEL_SYMBOL(free_irq);
+    EXPORT_KERNEL_SYMBOL(synchronize_irq);
 #undef EXPORT_KERNEL_SYMBOL
     return 0;
 }
