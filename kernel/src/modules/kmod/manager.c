@@ -962,14 +962,15 @@ static int module_load_image(module_t *module, const void *module_image,
     }
     if (exit_address)
         module->exit_function = (void (*)(void))exit_address;
+    /* Publish exports before init, matching Linux's COMING-module order. */
+    if (module_exports_register(module, image, image_size,
+                                sections, eh_shnum) != 0)
+        return -1;
     if (init_address) {
         int (*init_function)(void) = (int (*)(void))init_address;
         if (init_function() != 0)
             return -1;
     }
-    if (module_exports_register(module, image, image_size,
-                                sections, eh_shnum) != 0)
-        return -1;
     return 0;
 }
 
