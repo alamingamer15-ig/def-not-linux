@@ -1298,6 +1298,7 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(dnl_kmod_get);
     EXPORT_KERNEL_SYMBOL(dnl_kmod_put);
     EXPORT_KERNEL_SYMBOL(request_irq);
+    EXPORT_KERNEL_SYMBOL(request_threaded_irq);
     EXPORT_KERNEL_SYMBOL(free_irq);
     EXPORT_KERNEL_SYMBOL(synchronize_irq);
     EXPORT_KERNEL_SYMBOL(dnl_spinlock_init);
