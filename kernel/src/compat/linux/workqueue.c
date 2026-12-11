@@ -58,7 +58,7 @@ static void workqueue_worker(void *argument) {
         flags = workqueue_lock(queue);
         work->running = 0;
         if (queue->active) --queue->active;
-        if (!work->pending)
+        if (!__atomic_load_n(&work->pending, __ATOMIC_ACQUIRE))
             __atomic_store_n(&work->queue, 0, __ATOMIC_RELEASE);
         (void)wait_queue_wake_all(&work->waiters);
         if (!queue->head && !queue->active)
@@ -125,7 +125,8 @@ int queue_work(struct workqueue_struct *queue, struct work_struct *work) {
     const uint64_t flags = workqueue_lock(queue);
     struct workqueue_struct *owner =
         __atomic_load_n(&work->queue, __ATOMIC_ACQUIRE);
-    if (queue->stopping || work->pending ||
+    if (queue->stopping ||
+        __atomic_load_n(&work->pending, __ATOMIC_ACQUIRE) ||
         (owner && owner != queue)) {
         workqueue_unlock(queue, flags);
         return 0;
@@ -162,7 +163,8 @@ void flush_work(struct work_struct *work) {
             __atomic_load_n(&work->queue, __ATOMIC_ACQUIRE);
         if (!queue) return;
         const uint64_t flags = workqueue_lock(queue);
-        if (!work->pending && !work->running) {
+        if (!__atomic_load_n(&work->pending, __ATOMIC_ACQUIRE) &&
+            !work->running) {
             __atomic_store_n(&work->queue, 0, __ATOMIC_RELEASE);
             workqueue_unlock(queue, flags);
             return;
@@ -195,7 +197,7 @@ int cancel_work_sync(struct work_struct *work) {
             __atomic_load_n(&work->queue, __ATOMIC_ACQUIRE);
         if (!queue) return cancelled;
         const uint64_t flags = workqueue_lock(queue);
-        if (work->pending) {
+        if (__atomic_load_n(&work->pending, __ATOMIC_ACQUIRE)) {
             struct work_struct *previous = 0;
             struct work_struct *cursor = queue->head;
             while (cursor && cursor != work) {
@@ -211,7 +213,8 @@ int cancel_work_sync(struct work_struct *work) {
                 cancelled = 1;
             }
         }
-        if (!work->running && !work->pending) {
+        if (!work->running &&
+            !__atomic_load_n(&work->pending, __ATOMIC_ACQUIRE)) {
             __atomic_store_n(&work->queue, 0, __ATOMIC_RELEASE);
             (void)wait_queue_wake_all(&work->waiters);
             workqueue_unlock(queue, flags);
