@@ -79,13 +79,13 @@ int dnl_vfs_statat(uint64_t pid,int dirfd,const char *path,uint32_t flags,dnl_li
   if(!(flags&0x1000u))return -2;
   return dnl_vfs_fstat(pid,dirfd,s);
  }
- if(dirfd!=-100)return -95;
+ if(dirfd!=-100&&path[0]!='/')return -95;
  return dnl_vfs_stat(pid,path,s);
 }
 int dnl_vfs_fchmodat(uint64_t pid,int dirfd,const char *path,uint32_t mode,uint32_t flags){
  if(flags&~0x100u)return -22;
  if(!path||!path[0])return -2;
- if(dirfd!=-100)return -95;
+ if(dirfd!=-100&&path[0]!='/')return -95;
  return dnl_vfs_chmod(pid,path,mode);
 }
 
