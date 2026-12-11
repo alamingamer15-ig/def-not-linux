@@ -78,8 +78,9 @@ Not implemented yet:
 - Not implemented: module signatures, compressed modules, string/array parameters,
   runtime parameter interfaces, and extended ELF section features.
 - Full Linux driver core and binary device-model ABI, complete PCI resource
-  management, IRQ domains/MSI/MSI-X, IOMMU and scatter-gather DMA, completion primitives, delayed work, tasklets, and the broad Linux kernel API
-  surface. A single-worker workqueue subset and source-level PCI, MMIO, and
+  management, IRQ domains/MSI/MSI-X, IOMMU and scatter-gather DMA, delayed work,
+tasklets, and the broad Linux kernel API
+  surface. Single-worker workqueues, basic completions, and source-level PCI, MMIO, and
   coherent/direct DMA compatibility subsets now exist.
 - Automatic module references tied to registered devices and in-flight calls.
 - Safe forced-unload semantics or recovery from a fault inside module code.
