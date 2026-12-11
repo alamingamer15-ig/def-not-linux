@@ -1670,7 +1670,6 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     gpu_scheduler_self_test();
     serial_write("[SCHED] creating scheduler self-test tasks\n");
     scheduler_self_test();
-    linux_workqueue_self_test();
 
     serial_write("\ndef-not-linux\n-------------------------\n");
     serial_write("Architecture: x86_64\nLanguage: C + C++23 + Assembly\nBootloader: ");
@@ -1720,6 +1719,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     smp_tlb_self_test();
     smp_resource_self_test();
     smp_memory_self_test();
+    linux_workqueue_self_test();
     __asm__ volatile("cli" ::: "memory");
     serial_write("PIT: 100 ticks reached\n");
     serial_write("Hardware IRQs: working\nMemory management: working\n");
