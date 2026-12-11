@@ -37,6 +37,7 @@ struct pci_dev {
     uint8_t devfn;
     uint8_t bus_number;
     uint32_t class;
+    uint64_t dma_mask_value;
 };
 
 struct pci_driver {
