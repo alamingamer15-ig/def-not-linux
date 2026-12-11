@@ -220,6 +220,8 @@ static int64_t linux_sys_init_module(uint64_t user_image,
  */
 static int64_t linux_sys_finit_module(uint64_t fd, uint64_t user_parameters,
                                      uint32_t flags) {
+    if (fd >= 32u)
+        return -9;
     if (flags != 0)
         return -22;
 
