@@ -69,6 +69,9 @@ typedef struct {
     char license[DNL_LINUX_MODULE_LICENSE_MAX + 1u];
     char version[DNL_LINUX_MODULE_VERSION_MAX + 1u];
     char vermagic[DNL_LINUX_MODULE_VERMAGIC_MAX + 1u];
+    const linux_modversion_info_t *versions;
+    uint32_t version_count;
+    uint8_t has_modversions;
     uint32_t section_count;
     uint32_t relocation_count;
     uint32_t dependency_count;
@@ -81,6 +84,7 @@ typedef struct {
     char name[128];
     uintptr_t address;
     uint32_t flags;
+    uint64_t crc;
     char owner[KMOD_MAX_NAME + 1u]; /* Empty for a kernel-owned export. */
 } exported_symbol_t;
 
@@ -186,7 +190,7 @@ static exported_symbol_t *symbol_find_locked(const char *name) {
     return 0;
 }
 static int symbol_add(const char *name, uintptr_t address, uint32_t flags,
-                       const char *owner) {
+                       const char *owner, uint64_t crc) {
     if (!name || !name[0] || !address ||
         text_length(name, sizeof(exported_symbols[0].name)) >=
             sizeof(exported_symbols[0].name) ||
@@ -202,6 +206,7 @@ static int symbol_add(const char *name, uintptr_t address, uint32_t flags,
               sizeof(symbol->name) - 1u);
     symbol->address = address;
     symbol->flags = flags;
+    symbol->crc = crc;
     text_copy(symbol->owner, sizeof(symbol->owner), owner ? owner : "",
               KMOD_MAX_NAME);
     unlock_manager(lock);
@@ -209,7 +214,12 @@ static int symbol_add(const char *name, uintptr_t address, uint32_t flags,
 }
 int dnl_kmod_export_symbol(const char *name, uintptr_t address, uint32_t flags) {
     if (!manager_ready) return -1;
-    return symbol_add(name, address, flags, 0);
+    return symbol_add(name, address, flags, 0, 0);
+}
+int dnl_kmod_export_symbol_crc(const char *name, uintptr_t address,
+                               uint32_t flags, uint64_t crc) {
+    if (!manager_ready || !crc) return -1;
+    return symbol_add(name, address, flags, 0, crc);
 }
 static int gpl_compatible(const char *license) {
     return text_equal(license, "GPL") ||
@@ -218,13 +228,32 @@ static int gpl_compatible(const char *license) {
            text_equal(license, "Dual BSD/GPL") ||
            text_equal(license, "Dual MIT/GPL");
 }
+static int module_version_crc(const module_t *module, const char *name,
+                              uint64_t *crc) {
+    if (!module->has_modversions) return 0;
+    for (uint32_t i = 0; i < module->version_count; ++i) {
+        const linux_modversion_info_t *entry = &module->versions[i];
+        size_t length = text_length(entry->name, LINUX_MODULE_NAME_LEN);
+        if (length == LINUX_MODULE_NAME_LEN) return -1;
+        if (text_equal(entry->name, name)) {
+            *crc = entry->crc;
+            return entry->crc ? 1 : -1;
+        }
+    }
+    return -1;
+}
 static int module_symbol(module_t *requester, const char *name,
                          uintptr_t *address) {
     char owner[KMOD_MAX_NAME + 1u];
+    uint64_t requested_crc = 0;
+    int versioned = module_version_crc(requester, name, &requested_crc);
+    if (versioned < 0) return -1;
     uint64_t lock = lock_manager();
     exported_symbol_t *symbol = symbol_find_locked(name);
-    if (!symbol || ((symbol->flags & DNL_KMOD_SYMBOL_GPL_ONLY) &&
-                    !gpl_compatible(requester->license))) {
+    if (!symbol || (versioned && (!symbol->crc ||
+                    symbol->crc != requested_crc)) ||
+        ((symbol->flags & DNL_KMOD_SYMBOL_GPL_ONLY) &&
+         !gpl_compatible(requester->license))) {
         unlock_manager(lock);
         return -1;
     }
@@ -325,7 +354,7 @@ static int module_exports_register(module_t *module,
                     name_address + name_length, 1u, 0) ||
                 ((const char *)name_address)[name_length] != '\\0' ||
                 symbol_add((const char *)name_address, symbol_address,
-                           flags, module->name) != 0)
+                           flags, module->name, 0) != 0)
                 return -1;
         }
     }
@@ -633,6 +662,41 @@ static int module_load_image(module_t *module, const void *module_image,
     if (parse_dependencies(module, info.depends) != 0)
         return -1;
 
+    /* Linux CONFIG_MODVERSIONS: unsigned long crc + char name[56]. */
+    const uint16_t shstr_index = *(const uint16_t *)(image + 62u);
+    if (shstr_index >= eh_shnum) return -1;
+    const elf64_section_t *shstr = &sections[shstr_index];
+    if (shstr->type != ELF64_SHT_STRTAB ||
+        !range_valid(image_size, shstr->offset, shstr->size))
+        return -1;
+    const char *section_names = (const char *)(image + shstr->offset);
+    for (uint16_t i = 0; i < eh_shnum; ++i) {
+        const char *section_name = elf_string(section_names,
+            (size_t)shstr->size, sections[i].name);
+        if (!section_name) return -1;
+        if (!text_equal(section_name, "__versions")) continue;
+        if (module->has_modversions ||
+            sections[i].type == ELF64_SHT_NOBITS ||
+            sections[i].size % sizeof(linux_modversion_info_t) ||
+            !range_valid(image_size, sections[i].offset, sections[i].size))
+            return -1;
+        module->versions = (const linux_modversion_info_t *)
+            (image + sections[i].offset);
+        module->version_count = (uint32_t)(sections[i].size /
+            sizeof(linux_modversion_info_t));
+        module->has_modversions = 1u;
+        for (uint32_t n = 0; n < module->version_count; ++n) {
+            const linux_modversion_info_t *entry = &module->versions[n];
+            if (!entry->crc ||
+                text_length(entry->name, LINUX_MODULE_NAME_LEN) ==
+                    LINUX_MODULE_NAME_LEN)
+                return -1;
+            for (uint32_t prior = 0; prior < n; ++prior)
+                if (text_equal(entry->name, module->versions[prior].name))
+                    return -1;
+        }
+    }
+
     for (uint16_t i = 0; i < eh_shnum; ++i) {
         const elf64_section_t *s = &sections[i];
         if (!(s->flags & ELF64_SHF_ALLOC) || !s->size) continue;
@@ -727,7 +791,7 @@ int dnl_kmod_init(void) {
     manager_ready = 1;
     /* Small, explicit DNX kernel ABI. Linux-only symbols are not fabricated. */
 #define EXPORT_KERNEL_SYMBOL(fn) \
-    (void)symbol_add(#fn, (uintptr_t)(fn), 0, 0)
+    (void)symbol_add(#fn, (uintptr_t)(fn), 0, 0, 0)
     EXPORT_KERNEL_SYMBOL(dnl_device_init);
     EXPORT_KERNEL_SYMBOL(dnl_device_register);
     EXPORT_KERNEL_SYMBOL(dnl_device_unregister);
