@@ -43,9 +43,9 @@ This is an early DNX module ABI, **not general Linux driver compatibility**.
 Only explicitly exported DNX symbols are available to modules. The current
 source-level compatibility subset includes legacy-PIC IRQ registration,
 spinlocks, PCI driver registration and matching, assigned BAR access, MMIO
-accessors, coherent/direct DMA wrappers, and a single-worker workqueue subset. It does not provide the Linux
+accessors, coherent/direct DMA wrappers, single-worker workqueues, and basic completions. It does not provide the Linux
 binary device-model ABI, BAR assignment, bridge-aware PCI enumeration, MSI/
-MSI-X, IOMMU or scatter-gather DMA, completions, delayed work, module signatures,
+MSI-X, IOMMU or scatter-gather DMA, delayed work, timeout waits, module signatures,
 or a generated built-in `Module.symvers` CRC database. Modules using
 `CONFIG_MODVERSIONS` cannot import built-in symbols until matching CRCs are
 generated for the exact exported interfaces. Userspace `insmod`/`modprobe`
