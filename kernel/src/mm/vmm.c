@@ -699,21 +699,12 @@ int vmm_address_space_activate(const dnl_address_space_t *constant_space) {
         return -1;
 
     dnl_address_space_t *space = (dnl_address_space_t *)constant_space;
-    /*
-     * Serialize CR3 and active_spaces publication with fault handling and
-     * address-space destruction. Without this lock a fault handler could
-     * observe the old per-CPU space while the new CR3 was already installed.
-     */
-    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
-    if (address_space_get(space) != 0) {
-        dnl_spin_unlock_irqrestore(&vmm_lock, flags);
+    if (address_space_get(space) != 0)
         return -1;
-    }
     const uint64_t physical =
         __atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE);
     if (!physical) {
         address_space_put(space);
-        dnl_spin_unlock_irqrestore(&vmm_lock, flags);
         return -1;
     }
 
@@ -723,16 +714,12 @@ int vmm_address_space_activate(const dnl_address_space_t *constant_space) {
     __atomic_store_n(&active_spaces[cpu], space, __ATOMIC_RELEASE);
     if (previous)
         address_space_put(previous);
-    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
     return 0;
 }
 
 void vmm_activate_kernel(void) {
-    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
     activate_kernel_locked(cpu_local_current_id());
-    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
 }
-
 
 
 void vmm_address_space_destroy(dnl_address_space_t *space) {
