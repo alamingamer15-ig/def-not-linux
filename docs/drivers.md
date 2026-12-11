@@ -44,6 +44,10 @@ Linux IRQ-domain or clockevent/clocksource framework.
 - Device registry: reference-counted named devices and operation tables.
 - Block I/O: bounded read/write/flush interface, without a hardware bus driver.
 - x86-64 interrupt dispatch: legacy PIC IRQ routing and local-APIC IPIs.
+- Initial Linux IRQ API: `request_irq`, `free_irq`, and `synchronize_irq`
+  for legacy PIC lines 0..15, with shared/exclusive registration and bounded
+  hard-IRQ handler chains. Threaded IRQs, trigger configuration, MSI/MSI-X,
+  affinity and full IRQ-domain support are not implemented.
 - Timer: scheduler-tick based software timers.
 
 ## Required work before broader Linux driver ports
