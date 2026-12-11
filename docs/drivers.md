@@ -69,10 +69,11 @@ Linux IRQ-domain or clockevent/clocksource framework.
 - Device registry: reference-counted named devices and operation tables.
 - Block I/O: bounded read/write/flush interface, without a hardware bus driver.
 - x86-64 interrupt dispatch: legacy PIC IRQ routing and local-APIC IPIs.
-- Initial Linux IRQ API: `request_irq`, `free_irq`, and `synchronize_irq`
-  for legacy PIC lines 0..15, with shared/exclusive registration and bounded
-  hard-IRQ handler chains. Threaded IRQs, trigger configuration, MSI/MSI-X,
-  affinity and full IRQ-domain support are not implemented.
+- Initial Linux IRQ API: `request_irq`, `request_threaded_irq`, `free_irq`, and
+  `synchronize_irq` for legacy PIC lines 0..15, with shared/exclusive registration
+  and bounded hard-IRQ handler chains. Thread functions are queued on the single
+  system workqueue and drained during synchronization/removal. Trigger configuration,
+  oneshot masking, MSI/MSI-X, affinity and full IRQ-domain support are not implemented.
 - Initial Linux spinlock compatibility: `spinlock_t`, `raw_spinlock_t`,
   `spin_lock`, `spin_unlock`, `spin_trylock`, and IRQ-save variants map to
   the kernel's atomic spinlock implementation. Lockdep, queued spinlocks,
