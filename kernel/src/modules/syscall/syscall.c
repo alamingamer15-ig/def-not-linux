@@ -247,6 +247,16 @@ int64_t dnl_x86_64_syscall_dispatch(
         return linux_sys_stat(frame->rdi,frame->rsi);
     case DNL_LINUX_X86_64_NR_FSTAT:
         return linux_sys_fstat(frame->rdi,frame->rsi);
+    case DNL_LINUX_X86_64_NR_CHMOD:
+        return linux_sys_chmod(frame->rdi,(uint32_t)frame->rsi);
+    case DNL_LINUX_X86_64_NR_FCHMOD:
+        return linux_sys_fchmod(frame->rdi,(uint32_t)frame->rsi);
+    case DNL_LINUX_X86_64_NR_UMASK:
+        return linux_sys_umask((uint32_t)frame->rdi);
+    case DNL_LINUX_X86_64_NR_FCHMODAT:
+        return linux_sys_fchmodat(frame->rdi,frame->rsi,(uint32_t)frame->rdx,(uint32_t)frame->r10);
+    case DNL_LINUX_X86_64_NR_NEWFSTATAT:
+        return linux_sys_newfstatat(frame->rdi,frame->rsi,frame->rdx,(uint32_t)frame->r10);
     case DNL_LINUX_X86_64_NR_ACCESS:
         return linux_sys_access(frame->rdi, frame->rsi);
     case DNL_LINUX_X86_64_NR_GETRLIMIT:
