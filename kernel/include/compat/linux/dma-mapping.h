@@ -19,6 +19,22 @@ typedef unsigned int gfp_t;
 #define DMA_TO_DEVICE DNL_DMA_TO_DEVICE
 #define DMA_FROM_DEVICE DNL_DMA_FROM_DEVICE
 #define DMA_NONE 3
+static inline int dma_set_mask(struct device *device, uint64_t mask) {
+    if (!device || !device->dma_mask || !mask) return -1;
+    *device->dma_mask = mask;
+    return 0;
+}
+static inline int dma_set_coherent_mask(struct device *device, uint64_t mask) {
+    if (!device || !mask) return -1;
+    device->coherent_dma_mask = mask;
+    return 0;
+}
+static inline int dma_set_mask_and_coherent(struct device *device,
+                                            uint64_t mask) {
+    if (dma_set_mask(device, mask) != 0) return -1;
+    return dma_set_coherent_mask(device, mask);
+}
+
 
 static inline uint64_t dnl_linux_device_dma_mask(struct device *device) {
     if (!device) return 0;
