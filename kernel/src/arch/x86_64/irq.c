@@ -42,8 +42,11 @@ static int irq_has_actions_locked(unsigned int irq) {
 }
 
 void irq_register_handler(uint8_t irq, dnl_irq_handler_t handler) {
-    if (irq < 16u)
+    if (irq >= 16u) return;
+    const uint64_t flags = dnl_spin_lock_irqsave(&irq_action_lock);
+    if (!irq_has_actions_locked(irq))
         handlers[irq] = handler;
+    dnl_spin_unlock_irqrestore(&irq_action_lock, flags);
 }
 
 int request_irq(unsigned int irq, irq_handler_t handler,
@@ -55,6 +58,10 @@ int request_irq(unsigned int irq, irq_handler_t handler,
         return -1;
 
     const uint64_t irq_flags = dnl_spin_lock_irqsave(&irq_action_lock);
+    if (handlers[irq]) {
+        dnl_spin_unlock_irqrestore(&irq_action_lock, irq_flags);
+        return -1;
+    }
     dnl_irq_action_t *free_action = 0;
     for (uint32_t i = 0; i < DNL_IRQ_ACTIONS_PER_LINE; ++i) {
         dnl_irq_action_t *action = &actions[irq][i];
