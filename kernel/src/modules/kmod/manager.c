@@ -1335,8 +1335,9 @@ int dnl_kmod_self_test(void) {
     return result;
 }
 
-int dnl_kmod_load(const void *image, size_t image_size,
-                  char *loaded_name, size_t loaded_name_capacity) {
+int dnl_kmod_load_with_params(const void *image, size_t image_size,
+                              const char *parameters,
+                              char *loaded_name, size_t loaded_name_capacity) {
     if (!manager_ready || !image || !image_size) return -1;
     dnl_linux_module_info_t info;
     if (dnl_linux_module_inspect(image, image_size, &info) != DNL_KMOD_OK ||
@@ -1369,7 +1370,7 @@ int dnl_kmod_load(const void *image, size_t image_size,
     module->state = DNL_KMOD_STATE_LOADING;
     unlock_manager(lock);
 
-    const int result = module_load_image(module, image, image_size);
+    const int result = module_load_image(module, image, image_size, parameters);
     if (result != 0) {
         module_exports_remove(module->name);
         if (module->initialized && module->exit_function)
@@ -1390,6 +1391,12 @@ int dnl_kmod_load(const void *image, size_t image_size,
                   sizeof(module->name) - 1u);
     unlock_manager(lock);
     return 0;
+}
+
+int dnl_kmod_load(const void *image, size_t image_size,
+                  char *loaded_name, size_t loaded_name_capacity) {
+    return dnl_kmod_load_with_params(image, image_size, 0,
+                                     loaded_name, loaded_name_capacity);
 }
 
 int dnl_kmod_unload(const char *name) {
