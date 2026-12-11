@@ -48,6 +48,10 @@ Linux IRQ-domain or clockevent/clocksource framework.
   for legacy PIC lines 0..15, with shared/exclusive registration and bounded
   hard-IRQ handler chains. Threaded IRQs, trigger configuration, MSI/MSI-X,
   affinity and full IRQ-domain support are not implemented.
+- Initial Linux spinlock compatibility: `spinlock_t`, `raw_spinlock_t`,
+  `spin_lock`, `spin_unlock`, `spin_trylock`, and IRQ-save variants map to
+  the kernel's atomic spinlock implementation. Lockdep, queued spinlocks,
+  bottom-half locking and the wider Linux locking API are not implemented.
 - Timer: scheduler-tick based software timers.
 
 ## Required work before broader Linux driver ports
