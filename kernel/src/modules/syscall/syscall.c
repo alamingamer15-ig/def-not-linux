@@ -281,10 +281,10 @@ static int64_t linux_sys_finit_module(uint64_t fd, uint64_t user_parameters,
 
     const int64_t restore =
         dnl_vfs_lseek(pid, (int)fd, original_offset, 0);
-    if (done == image_size && result == 0)
-        result = dnl_kmod_load(image, image_size, 0, 0) == 0 ? 0 : -8;
     if (restore < 0 && result == 0)
         result = (int)restore;
+    if (done == image_size && result == 0)
+        result = dnl_kmod_load(image, image_size, 0, 0) == 0 ? 0 : -8;
 
     (void)kfree(image);
     return result;
