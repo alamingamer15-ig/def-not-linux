@@ -431,6 +431,7 @@ static int module_exports_register(module_t *module,
      */
     const elf64_section_t *linux_ksymtab = 0;
     const elf64_section_t *linux_kflagstab = 0;
+    const elf64_section_t *linux_kcrctab = 0;
     for (uint16_t i = 0; i < section_count; ++i) {
         const char *section_name = elf_string(names, (size_t)shstr->size,
                                                sections[i].name);
@@ -439,6 +440,8 @@ static int module_exports_register(module_t *module,
             linux_ksymtab = &sections[i];
         else if (text_equal(section_name, "__kflagstab"))
             linux_kflagstab = &sections[i];
+        else if (text_equal(section_name, "__kcrctab"))
+            linux_kcrctab = &sections[i];
         else if (text_equal(section_name, "__ksymtab_gpl") ||
                  text_equal(section_name, "__ksymtab_gpl_future") ||
                  text_equal(section_name, "__kcrctab_gpl") ||
@@ -455,11 +458,18 @@ static int module_exports_register(module_t *module,
             !module->sections[linux_kflagstab - sections].allocated ||
             linux_kflagstab->size != count)
             return -1;
+        if (linux_kcrctab &&
+            (!module->sections[linux_kcrctab - sections].allocated ||
+             linux_kcrctab->size != count * sizeof(int32_t)))
+            return -1;
         const linux_kernel_symbol_rel_t *records =
             (const linux_kernel_symbol_rel_t *)
                 module->sections[linux_ksymtab - sections].address;
         const uint8_t *symbol_flags = (const uint8_t *)
             module->sections[linux_kflagstab - sections].address;
+        const int32_t *crc_references = linux_kcrctab
+            ? (const int32_t *)module->sections[
+                linux_kcrctab - sections].address : 0;
         for (size_t n = 0; n < count; ++n) {
             const uintptr_t record_address =
                 (uintptr_t)&records[n];
@@ -495,13 +505,24 @@ static int module_exports_register(module_t *module,
                     namespace_name[0] != 0)
                     return -1;
             }
+            uint64_t symbol_crc = 0;
+            if (crc_references) {
+                const uintptr_t crc_address = module_relative_pointer(
+                    (uintptr_t)&crc_references[n], crc_references[n]);
+                if (!crc_address ||
+                    !module_pointer_in_section(module, sections,
+                                               crc_address, sizeof(uint32_t), 0))
+                    return -1;
+                symbol_crc = *(const uint32_t *)crc_address;
+                if (!symbol_crc) return -1;
+            }
             if (symbol_add(symbol_name, value,
                            (symbol_flags[n] & 1u)
                                ? DNL_KMOD_SYMBOL_GPL_ONLY : 0u,
-                           module->name, 0) != 0)
+                           module->name, symbol_crc) != 0)
                 return -1;
         }
-    } else if (linux_kflagstab) {
+    } else if (linux_kflagstab || linux_kcrctab) {
         return -1;
     }
     return 0;
