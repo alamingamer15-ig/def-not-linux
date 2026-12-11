@@ -8,6 +8,9 @@
 #include "device/device.h"
 #include "fs/block.h"
 #include "fs/partition.h"
+#include "mm/ioremap.h"
+#include "mm/dma.h"
+#include "arch/x86_64/pci.h"
 
 #define ELF64_SHF_WRITE 0x1ull
 #define ELF64_SHF_ALLOC 0x2ull
@@ -1067,6 +1070,27 @@ int dnl_kmod_init(void) {
     EXPORT_KERNEL_SYMBOL(dnl_spinlock_init);
     EXPORT_KERNEL_SYMBOL(dnl_spin_lock_irqsave);
     EXPORT_KERNEL_SYMBOL(dnl_spin_unlock_irqrestore);
+    EXPORT_KERNEL_SYMBOL(dnl_ioremap);
+    EXPORT_KERNEL_SYMBOL(dnl_iounmap);
+    EXPORT_KERNEL_SYMBOL(dnl_dma_alloc_coherent);
+    EXPORT_KERNEL_SYMBOL(dnl_dma_free_coherent);
+    EXPORT_KERNEL_SYMBOL(dnl_dma_map_single);
+    EXPORT_KERNEL_SYMBOL(dnl_dma_unmap_single);
+    EXPORT_KERNEL_SYMBOL(dnl_dma_sync_single_for_cpu);
+    EXPORT_KERNEL_SYMBOL(dnl_dma_sync_single_for_device);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_config_read8);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_config_read16);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_config_read32);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_config_write16);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_config_write32);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_device_count);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_device_get);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_bar_decode);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_bar_size);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_enable_device);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_set_master);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_iomap);
+    EXPORT_KERNEL_SYMBOL(dnl_pci_iounmap);
 #undef EXPORT_KERNEL_SYMBOL
     return 0;
 }
