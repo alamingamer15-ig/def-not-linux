@@ -26,11 +26,21 @@ memory manager. It provides:
   exit callbacks, reference counting, and unloading.
 - Cleanup of allocated module pages when loading fails or a module unloads.
 
-The loader accepts a resident image pointer in kernel memory. It does not yet
-provide the Linux `init_module()`/`finit_module()` syscall ABI, a userspace
-`insmod`/ `modprobe`, filesystem-backed module loading, or automatic
-dependency loading. A userspace dependency resolver such as `modprobe` must
-load dependencies first.
+The core loader accepts a resident image pointer in kernel memory.
+The x86-64 syscall layer now exposes:
+
+- `init_module(image, size, parameters)`: copies an ELF image from userspace.
+- `finit_module(fd, parameters, flags)`: reads an ELF image from an open VFS
+  descriptor and restores the descriptor's original offset before loading.
+- `delete_module(name, flags)`: unloads a module when its reference count is
+  zero.
+
+Both loading syscalls currently cap images at 512 KiB, accept only empty module
+parameter strings, and reject unsupported flags. `finit_module` requires a
+regular VFS file. The current RAM VFS stores at most 4 KiB per file, so its
+file-backed path is limited to that size until larger/disk-backed filesystems
+are available. Userspace `insmod`/`modprobe` commands and automatic dependency
+loading are still separate work.
 
 ## Deliberate compatibility boundary
 
