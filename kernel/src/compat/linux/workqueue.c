@@ -242,7 +242,9 @@ void destroy_workqueue(struct workqueue_struct *queue) {
     queue->stopping = 1u;
     (void)wait_queue_wake_all(&queue->wake_waiters);
     workqueue_unlock(queue, flags);
-    while (!scheduler_task_stopped(queue->worker_tid))
-        (void)scheduler_sleep_ticks(1u);
+    while (!scheduler_task_stopped(queue->worker_tid)) {
+        if (scheduler_sleep_ticks(1u) != 0)
+            scheduler_yield();
+    }
     (void)kfree(queue);
 }
