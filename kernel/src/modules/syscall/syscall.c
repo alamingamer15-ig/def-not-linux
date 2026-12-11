@@ -8,39 +8,21 @@
 #include "fs/vfs.h"
 #include "mm/heap.h"
 #include "modules/kmod.h"
+#include "drivers/serial/uart16550.h"
 
-#define COM1 0x3f8u
-#define UART_RBR 0u
-#define UART_THR 0u
-#define UART_LSR 5u
 #define LINUX_MAX_RW_COUNT 0x7ffff000ull
-
-static inline uint8_t syscall_inb(uint16_t port) {
-    uint8_t value;
-    __asm__ volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
-    return value;
-}
-
-static inline void syscall_outb(uint16_t port, uint8_t value) {
-    __asm__ volatile("outb %0, %1" : : "a"(value), "Nd"(port));
-}
 
 static void console_write(const char *data, size_t length) {
     for (size_t i = 0; i < length; ++i) {
-        if (data[i] == '\n') {
-            while ((syscall_inb(COM1 + UART_LSR) & 0x20u) == 0)
-                __asm__ volatile("pause");
-            syscall_outb(COM1 + UART_THR, '\r');
-        }
-        while ((syscall_inb(COM1 + UART_LSR) & 0x20u) == 0)
-            __asm__ volatile("pause");
-        syscall_outb(COM1 + UART_THR, (uint8_t)data[i]);
+        if (data[i] == '\n')
+            (void)dnl_uart16550_putc('\r');
+        (void)dnl_uart16550_putc((uint8_t)data[i]);
     }
 }
 
 static int copy_user_path(const dnl_address_space_t *space,uint64_t addr,char *path,size_t cap){if(!space||!addr||!path||cap<2)return -14;for(size_t i=0;i<cap;i++){if(addr>UINT64_MAX-i||copy_from_user(space,&path[i],addr+i,1))return -14;if(!path[i])return 0;}path[cap-1]=0;return -36;}
 static int64_t linux_sys_write(uint64_t fd,uint64_t user,uint64_t count){if(!count)return 0;if(count>LINUX_MAX_RW_COUNT)count=LINUX_MAX_RW_COUNT;dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||user>UINT64_MAX-count||vmm_user_range_valid(s,user,count,0))return -14;char buf[128];uint64_t done=0;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);if(copy_from_user(s,buf,user+done,n))return done?(int64_t)done:-14;if(fd==1||fd==2)console_write(buf,n);else{if(fd<3||fd>=32)return done?(int64_t)done:-9;int64_t r=dnl_vfs_write(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;n=(size_t)r;}done+=n;}return (int64_t)done;}
-static int64_t linux_sys_read(uint64_t fd,uint64_t user,uint64_t count){if(!count)return 0;if(count>LINUX_MAX_RW_COUNT)count=LINUX_MAX_RW_COUNT;dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||user>UINT64_MAX-count||vmm_user_range_valid(s,user,count,1))return -14;char buf[128];uint64_t done=0;if(fd==0){while(done<count){while((syscall_inb(COM1+UART_LSR)&1u)==0)__asm__ volatile("pause");uint8_t c=syscall_inb(COM1+UART_RBR);if(c=='\r')c='\n';if(copy_to_user(s,user+done,&c,1))return done?(int64_t)done:-14;done++;if(c=='\n')break;}return (int64_t)done;}if(fd<3||fd>=32)return -9;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);int64_t r=dnl_vfs_read(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;if(copy_to_user(s,user+done,buf,(size_t)r))return done?(int64_t)done:-14;done+=(uint64_t)r;if((size_t)r<n)break;}return (int64_t)done;}
+static int64_t linux_sys_read(uint64_t fd,uint64_t user,uint64_t count){if(!count)return 0;if(count>LINUX_MAX_RW_COUNT)count=LINUX_MAX_RW_COUNT;dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||user>UINT64_MAX-count||vmm_user_range_valid(s,user,count,1))return -14;char buf[128];uint64_t done=0;if(fd==0){while(done<count){uint8_t c;int ready;do{ready=dnl_uart16550_try_getc(&c);if(ready<0)return done?(int64_t)done:-5;if(!ready)__asm__ volatile("pause");}while(!ready);if(c=='\r')c='\n';if(copy_to_user(s,user+done,&c,1))return done?(int64_t)done:-14;done++;if(c=='\n')break;}return (int64_t)done;}if(fd<3||fd>=32)return -9;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);int64_t r=dnl_vfs_read(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;if(copy_to_user(s,user+done,buf,(size_t)r))return done?(int64_t)done:-14;done+=(uint64_t)r;if((size_t)r<n)break;}return (int64_t)done;}
 static int64_t linux_sys_open(uint64_t up,uint32_t flags,uint32_t mode){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];int r=copy_user_path(s,up,path,sizeof(path));return r?r:dnl_vfs_open(process_current_pid(),path,flags,mode);}
 static int64_t linux_sys_stat(uint64_t up,uint64_t us){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];dnl_linux_stat_t st;int r=copy_user_path(s,up,path,sizeof(path));if(r)return r;r=dnl_vfs_stat(process_current_pid(),path,&st);if(r)return r;return copy_to_user(s,us,&st,sizeof(st))? -14:0;}
 
