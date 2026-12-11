@@ -12,6 +12,7 @@ typedef struct {
     uintptr_t returned_address;
     uint32_t first_page;
     uint32_t page_count;
+    uint64_t physical_base;
     uint8_t active;
 } ioremap_record_t;
 
@@ -96,6 +97,7 @@ void *dnl_ioremap(uint64_t physical_address, size_t length) {
         mappings[i].returned_address = (uintptr_t)returned;
         mappings[i].first_page = first;
         mappings[i].page_count = pages;
+        mappings[i].physical_base = physical_base;
         mappings[i].active = 1u;
         dnl_spin_unlock_irqrestore(&ioremap_lock, flags);
         return returned;
@@ -111,28 +113,51 @@ void *dnl_ioremap(uint64_t physical_address, size_t length) {
 
 int dnl_iounmap(void *virtual_address) {
     if (!virtual_address) return -1;
+    uint32_t slot = IOREMAP_MAX_MAPPINGS;
     uint32_t first = 0, count = 0;
+    uint64_t physical_base = 0;
     const uint64_t flags = dnl_spin_lock_irqsave(&ioremap_lock);
     for (uint32_t i = 0; i < IOREMAP_MAX_MAPPINGS; ++i) {
-        if (!mappings[i].active ||
+        if (mappings[i].active != 1u ||
             mappings[i].returned_address != (uintptr_t)virtual_address)
             continue;
+        slot = i;
         first = mappings[i].first_page;
         count = mappings[i].page_count;
-        mappings[i].active = 0u;
-        mappings[i].returned_address = 0;
-        mappings[i].first_page = 0;
-        mappings[i].page_count = 0;
+        physical_base = mappings[i].physical_base;
+        mappings[i].active = 2u; /* Exclude a concurrent second unmap. */
         break;
     }
     dnl_spin_unlock_irqrestore(&ioremap_lock, flags);
-    if (!count) return -1;
+    if (slot == IOREMAP_MAX_MAPPINGS || !count) return -1;
 
-    const uint64_t base = IOREMAP_BASE + (uint64_t)first * DNL_PAGE_SIZE;
-    for (uint32_t n = 0; n < count; ++n) {
-        if (vmm_unmap_page(base + (uint64_t)n * DNL_PAGE_SIZE) != 0)
-            return -1;
+    const uint64_t virtual_base = IOREMAP_BASE +
+        (uint64_t)first * DNL_PAGE_SIZE;
+    uint32_t unmapped = 0;
+    for (; unmapped < count; ++unmapped) {
+        if (vmm_unmap_page(virtual_base +
+                           (uint64_t)unmapped * DNL_PAGE_SIZE) != 0)
+            break;
     }
+    if (unmapped != count) {
+        /* Restore any pages already removed so the mapping remains usable. */
+        for (uint32_t n = 0; n < unmapped; ++n)
+            (void)vmm_map_page(virtual_base + (uint64_t)n * DNL_PAGE_SIZE,
+                physical_base + (uint64_t)n * DNL_PAGE_SIZE,
+                DNL_VM_PRESENT | DNL_VM_WRITABLE | DNL_VM_NOCACHE);
+        const uint64_t restore_flags = dnl_spin_lock_irqsave(&ioremap_lock);
+        mappings[slot].active = 1u;
+        dnl_spin_unlock_irqrestore(&ioremap_lock, restore_flags);
+        return -1;
+    }
+
+    const uint64_t clear_flags = dnl_spin_lock_irqsave(&ioremap_lock);
+    mappings[slot].active = 0u;
+    mappings[slot].returned_address = 0;
+    mappings[slot].first_page = 0;
+    mappings[slot].page_count = 0;
+    mappings[slot].physical_base = 0;
+    dnl_spin_unlock_irqrestore(&ioremap_lock, clear_flags);
     release_pages(first, count);
     return 0;
 }
