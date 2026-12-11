@@ -42,7 +42,7 @@ Linux IRQ-domain or clockevent/clocksource framework.
 ## Existing infrastructure
 
 - x86-64 PCI configuration mechanism #1: scans buses 0..255 and records up to 256 functions, including IDs, class codes, interrupt pins/lines and raw BAR values. Configuration access is serialized.
-- PCI BAR decoding: interprets already-assigned I/O, 32-bit memory and 64-bit memory BAR base addresses and prefetchability. It deliberately does not probe BAR sizes or modify hardware configuration.
+- PCI BAR decoding: interprets already-assigned I/O, below-1-MiB, 32-bit memory and 64-bit memory BAR base addresses and prefetchability. It validates 64-bit BAR slot pairing and does not probe BAR sizes or modify hardware configuration. Driver matching supports the full 24-bit PCI class code.
 - Initial PCI driver core: fixed-capacity driver registration, vendor/device/class-mask matching, probe, binding lookup and remove/unbind callbacks. Probe/remove callbacks run outside the driver lock. Registration and removal are currently boot-time/single-CPU operations; hotplug, concurrent driver registration, parent-child device topology, managed resources and sysfs are not implemented.
 - PCI limitations remain: no BAR sizing/assignment, bridge enumeration policy, bus mastering setup, ACPI MCFG/ECAM, MSI/MSI-X or DMA integration. No production PCI hardware driver is bound yet.
 
@@ -57,11 +57,13 @@ Linux IRQ-domain or clockevent/clocksource framework.
   `spin_lock`, `spin_unlock`, `spin_trylock`, and IRQ-save variants map to
   the kernel's atomic spinlock implementation. Lockdep, queued spinlocks,
   bottom-half locking and the wider Linux locking API are not implemented.
-- DMA: a first x86-64 coherent-buffer allocator backed by physically contiguous,
+- DMA: x86-64 coherent-buffer allocation backed by physically contiguous,
   page-aligned PMM runs. It enforces an inclusive device DMA mask, zeroes buffers,
-  and returns an identity-mapped CPU pointer plus physical DMA address. This is
-  not a Linux DMA API port: there is no IOMMU, streaming map/unmap, scatter-gather,
-  DMA pool, cache-maintenance abstraction or per-device DMA ops.
+  and returns an identity-mapped CPU pointer plus physical DMA address. A direct
+  streaming-map path validates physical contiguity and the DMA mask; unmap and
+  sync currently provide ordering fences only. This is not a Linux DMA API port:
+  there is no IOMMU, scatter-gather, DMA pool, cache-maintenance abstraction or
+  per-device DMA ops.
 - Timer: scheduler-tick based software timers.
 
 ## Required work before broader Linux driver ports
@@ -74,8 +76,8 @@ Linux IRQ-domain or clockevent/clocksource framework.
    parent/child topology, device references, devres, sysfs-like attributes,
    concurrency-safe lifecycle and hotplug.
 3. IRQ descriptors/domains, threaded handlers, MSI/MSI-X and synchronization.
-4. Expand the initial coherent DMA allocator into per-device DMA ops, streaming
-   map/unmap, scatter-gather, DMA pools, cache maintenance and IOMMU policy.
+4. Expand the initial coherent/direct-map DMA support into per-device DMA ops,
+   IOMMU-backed mappings, scatter-gather, DMA pools and platform cache maintenance.
 5. MMIO mapping and resource ownership.
 6. Workqueues, completions, wait queues, timers, tasklets and bottom halves.
 7. Firmware/device-tree/ACPI resource interfaces.
