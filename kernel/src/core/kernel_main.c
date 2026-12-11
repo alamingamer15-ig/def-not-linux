@@ -415,7 +415,7 @@ static void pci_mmio_self_test(void) {
     }
     if (!tested)
         kernel_test_halt("PCI MMIO: no assigned memory BAR available");
-    serial_write("PCI MMIO: bounded uncached mapping and teardown passed\\n");
+    serial_write("PCI MMIO: bounded uncached mapping and teardown passed\n");
 }
 
 static void pci_driver_self_test(void) {
