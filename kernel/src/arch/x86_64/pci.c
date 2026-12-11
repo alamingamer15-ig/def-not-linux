@@ -251,6 +251,128 @@ int dnl_pci_bar_decode(const dnl_pci_device_t *device, uint32_t index,
     return 0;
 }
 
+
+static void config_write16_unchecked(uint8_t bus, uint8_t device,
+                                     uint8_t function, uint8_t offset,
+                                     uint16_t value) {
+    const uint32_t address = PCI_CONFIG_ENABLE |
+        ((uint32_t)bus << 16) | ((uint32_t)device << 11) |
+        ((uint32_t)function << 8) | ((uint32_t)offset & 0xfcu);
+    outl(PCI_CONFIG_ADDRESS, address);
+    outw((uint16_t)(PCI_CONFIG_DATA + (offset & 2u)), value);
+}
+
+static int pci_size_is_power_of_two(uint64_t size) {
+    return size && !(size & (size - 1u));
+}
+
+/*
+ * Probe an already assigned BAR without leaving the device modified.
+ * Decode is disabled while the all-ones mask is written; the original BAR
+ * dwords and command register are restored before releasing config_lock.
+ */
+int dnl_pci_bar_size(const dnl_pci_device_t *device, uint32_t index,
+                    uint64_t *size) {
+    if (!device || !size || index >= DNL_PCI_BAR_COUNT)
+        return -1;
+
+    const uint32_t header_kind = device->header_type & 0x7fu;
+    const uint32_t bar_count = header_kind == 0u ? 6u :
+                               header_kind == 1u ? 2u : 0u;
+    if (index >= bar_count)
+        return -1;
+
+    const uint8_t offset = (uint8_t)(0x10u + index * 4u);
+    const uint64_t flags = dnl_spin_lock_irqsave(&config_lock);
+    const uint32_t identity = config_read32_unchecked(
+        device->bus, device->device, device->function, 0x00u);
+    if ((uint16_t)identity != device->vendor_id ||
+        (uint16_t)(identity >> 16) != device->device_id) {
+        dnl_spin_unlock_irqrestore(&config_lock, flags);
+        return -1;
+    }
+
+    const uint32_t original_low = config_read32_unchecked(
+        device->bus, device->device, device->function, offset);
+    if (original_low == 0u || original_low == 0xffffffffu) {
+        dnl_spin_unlock_irqrestore(&config_lock, flags);
+        return -1;
+    }
+
+    const int is_io = (original_low & 1u) != 0u;
+    const uint32_t memory_type = (original_low >> 1) & 3u;
+    const int is_64 = !is_io && memory_type == 2u;
+    if (!is_io && memory_type == 3u) {
+        dnl_spin_unlock_irqrestore(&config_lock, flags);
+        return -1;
+    }
+    if (is_64 && index + 1u >= bar_count) {
+        dnl_spin_unlock_irqrestore(&config_lock, flags);
+        return -1;
+    }
+
+    const uint32_t original_high = is_64
+        ? config_read32_unchecked(device->bus, device->device,
+                                  device->function,
+                                  (uint8_t)(offset + 4u))
+        : 0u;
+    const uint32_t command_status = config_read32_unchecked(
+        device->bus, device->device, device->function, 0x04u);
+    config_write16_unchecked(device->bus, device->device, device->function,
+                             0x04u,
+                             (uint16_t)(command_status & ~3u));
+
+    uint32_t mask_low, mask_high = 0u;
+    if (is_64)
+        config_write32_unchecked(device->bus, device->device,
+                                 device->function, (uint8_t)(offset + 4u),
+                                 0xffffffffu);
+    config_write32_unchecked(device->bus, device->device, device->function,
+                             offset, 0xffffffffu);
+    mask_low = config_read32_unchecked(device->bus, device->device,
+                                       device->function, offset);
+    if (is_64)
+        mask_high = config_read32_unchecked(device->bus, device->device,
+                                             device->function,
+                                             (uint8_t)(offset + 4u));
+
+    if (is_64)
+        config_write32_unchecked(device->bus, device->device,
+                                 device->function, (uint8_t)(offset + 4u),
+                                 original_high);
+    config_write32_unchecked(device->bus, device->device, device->function,
+                             offset, original_low);
+    config_write16_unchecked(device->bus, device->device, device->function,
+                             0x04u, (uint16_t)command_status);
+
+    dnl_spin_unlock_irqrestore(&config_lock, flags);
+
+    uint64_t decoded_size;
+    if (is_io) {
+        const uint32_t mask = mask_low & ~3u;
+        if (!mask) return -1;
+        decoded_size = (uint32_t)(~mask + 1u);
+    } else if (is_64) {
+        const uint64_t mask = ((uint64_t)mask_high << 32) |
+                              (uint64_t)(mask_low & ~0x0fu);
+        if (!mask) return -1;
+        decoded_size = ~mask + 1u;
+    } else if (memory_type == 1u) {
+        const uint32_t mask = mask_low & 0x000ffff0u;
+        if (!mask) return -1;
+        decoded_size = ((uint64_t)(~mask) & 0x000fffffull) + 1u;
+    } else {
+        const uint32_t mask = mask_low & ~0x0fu;
+        if (!mask) return -1;
+        decoded_size = (uint32_t)(~mask + 1u);
+    }
+
+    if (!pci_size_is_power_of_two(decoded_size))
+        return -1;
+    *size = decoded_size;
+    return 0;
+}
+
 static int pci_id_matches(const dnl_pci_device_t *device,
                           const dnl_pci_device_id_t *id) {
     if (id->vendor != DNL_PCI_ANY_ID && id->vendor != device->vendor_id)
