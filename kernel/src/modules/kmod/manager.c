@@ -358,7 +358,7 @@ static int module_read_bounded_string(const module_t *module,
                                      address + length, 1u, 0) &&
            ((const char *)address)[length])
         ++length;
-    if (length + 1u >= capacity ||
+    if (length >= capacity ||
         !module_pointer_in_section(module, sections,
                                    address + length, 1u, 0) ||
         ((const char *)address)[length] != 0)
@@ -962,15 +962,19 @@ static int module_load_image(module_t *module, const void *module_image,
     }
     if (exit_address)
         module->exit_function = (void (*)(void))exit_address;
-    /* Publish exports before init, matching Linux's COMING-module order. */
-    if (module_exports_register(module, image, image_size,
-                                sections, eh_shnum) != 0)
-        return -1;
+    /*
+     * Do not expose symbols while this module is still LOADING. A concurrent
+     * loader could otherwise resolve an export but fail to acquire its owner
+     * reference (dnl_kmod_get only accepts LIVE modules).
+     */
     if (init_address) {
         int (*init_function)(void) = (int (*)(void))init_address;
         if (init_function() != 0)
             return -1;
     }
+    if (module_exports_register(module, image, image_size,
+                                sections, eh_shnum) != 0)
+        return -1;
     return 0;
 }
 
