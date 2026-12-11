@@ -81,6 +81,7 @@ typedef struct {
     const uint32_t *version_ext_crcs;
     const char *version_ext_names;
     uint32_t version_ext_count;
+    size_t version_ext_names_size;
     uint8_t has_extended_modversions;
     uint32_t section_count;
     uint32_t relocation_count;
@@ -242,14 +243,16 @@ static int module_version_crc(const module_t *module, const char *name,
                               uint64_t *crc) {
     if (module->has_extended_modversions) {
         const char *cursor = module->version_ext_names;
+        size_t remaining = module->version_ext_names_size;
         for (uint32_t i = 0; i < module->version_ext_count; ++i) {
-            size_t length = text_length(cursor, 4096u);
-            if (!length || length == 4096u) return -1;
+            size_t length = text_length(cursor, remaining);
+            if (!length || length == remaining) return -1;
             if (text_equal(cursor, name)) {
                 *crc = module->version_ext_crcs[i];
                 return *crc ? 1 : -1;
             }
             cursor += length + 1u;
+            remaining -= length + 1u;
         }
         return -1;
     }
@@ -745,6 +748,7 @@ static int module_load_image(module_t *module, const void *module_image,
             (const uint32_t *)(image + extended_crcs->offset);
         module->version_ext_count =
             (uint32_t)(extended_crcs->size / sizeof(uint32_t));
+        module->version_ext_names_size = (size_t)extended_names->size;
         module->has_extended_modversions = 1u;
         const char *cursor = module->version_ext_names;
         size_t remaining = (size_t)extended_names->size;
@@ -752,11 +756,15 @@ static int module_load_image(module_t *module, const void *module_image,
             size_t length = text_length(cursor, remaining);
             if (!length || length == remaining || !module->version_ext_crcs[n])
                 return -1;
+            const char *prior_name = module->version_ext_names;
+            size_t prior_remaining = (size_t)extended_names->size;
             for (uint32_t prior = 0; prior < n; ++prior) {
-                const char *prior_name = module->version_ext_names;
-                for (uint32_t p = 0; p < prior; ++p)
-                    prior_name += text_length(prior_name, 4096u) + 1u;
+                size_t prior_length = text_length(prior_name, prior_remaining);
+                if (!prior_length || prior_length == prior_remaining)
+                    return -1;
                 if (text_equal(cursor, prior_name)) return -1;
+                prior_name += prior_length + 1u;
+                prior_remaining -= prior_length + 1u;
             }
             cursor += length + 1u;
             remaining -= length + 1u;
