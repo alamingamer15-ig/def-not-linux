@@ -33,26 +33,27 @@ manager. It validates `.ko` images, allocates and maps module sections,
 applies a bounded set of x86-64 RELA relocations, resolves explicitly exported
 DNX kernel symbols, applies section permissions with W^X enforcement, checks
 already-loaded dependencies, and supports module init/exit callbacks,
-references, inspection, and unloading. Linux x86-64 `init_module` (175) and `delete_module` (176)
-syscall wrappers are also present, with a 512 KiB image limit and no module
-parameter support yet.
+references, inspection, and unloading. Linux x86-64 `init_module` (175),
+`finit_module` (313) and `delete_module` (176) syscall wrappers are present,
+with a 512 KiB image limit. Module loading accepts a bounded scalar parameter
+subset: `bool`, `int`, `uint`, `long` and `ulong` values passed as
+space-separated `name=value` tokens.
 
 This is an early DNX module ABI, **not general Linux driver compatibility**.
-Only symbols explicitly exported by DNX are available to modules. The
-compatibility layer has an initial legacy-PIC `request_irq`/`free_irq`/
-`synchronize_irq` subset and basic spinlock wrappers. Full Linux module symbol
-versioning, a generated built-in `Module.symvers` CRC database, module
-signatures, the Linux driver core, PCI resource assignment and driver binding,
-DMA, MMIO resource management, workqueues and advanced IRQ features remain
-unsupported. Basic x86-64 legacy PCI configuration-space enumeration is now
-present; it does not provide a Linux-compatible PCI subsystem. Userspace
-`insmod`/`modprobe` interfaces are not included. `finit_module` (313) exists,
-but currently accepts only empty parameters and flags 0; the RAM VFS file-size
-limit also constrains module images loaded through it. All current userspace
-processes still run with UID/GID 0, so module loading is only appropriate in
-trusted test environments. Module images are kernel-trusted code and must not
+Only explicitly exported DNX symbols are available to modules. The current
+source-level compatibility subset includes legacy-PIC IRQ registration,
+spinlocks, PCI driver registration and matching, assigned BAR access, MMIO
+accessors, and coherent/direct DMA wrappers. It does not provide the Linux
+binary device-model ABI, BAR assignment, bridge-aware PCI enumeration, MSI/
+MSI-X, IOMMU or scatter-gather DMA, workqueues, completions, module signatures,
+or a generated built-in `Module.symvers` CRC database. Modules using
+`CONFIG_MODVERSIONS` cannot import built-in symbols until matching CRCs are
+generated for the exact exported interfaces. Userspace `insmod`/`modprobe`
+tools and automatic dependency loading are not included. The RAM VFS file-size
+limit also constrains `finit_module` images. All current userspace processes
+still run with UID/GID 0, so module loading is only appropriate in trusted
+test environments. Module images execute with kernel privilege and must not
 be loaded from untrusted sources.
-
 The loader is x86_64-only and currently uses a bounded 16 MiB module mapping
 arena. See [docs/module-loading.md](docs/module-loading.md) for supported
 relocations, APIs, compatibility boundaries, and the storage-driver roadmap.
