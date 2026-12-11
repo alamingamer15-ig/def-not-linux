@@ -43,7 +43,30 @@ static int64_t linux_sys_write(uint64_t fd,uint64_t user,uint64_t count){if(!cou
 static int64_t linux_sys_read(uint64_t fd,uint64_t user,uint64_t count){if(!count)return 0;if(count>LINUX_MAX_RW_COUNT)count=LINUX_MAX_RW_COUNT;dnl_address_space_t *s=process_get_address_space(process_current_pid());if(!s||user>UINT64_MAX-count||vmm_user_range_valid(s,user,count,1))return -14;char buf[128];uint64_t done=0;if(fd==0){while(done<count){while((syscall_inb(COM1+UART_LSR)&1u)==0)__asm__ volatile("pause");uint8_t c=syscall_inb(COM1+UART_RBR);if(c=='\r')c='\n';if(copy_to_user(s,user+done,&c,1))return done?(int64_t)done:-14;done++;if(c=='\n')break;}return (int64_t)done;}if(fd<3||fd>=32)return -9;while(done<count){size_t n=(size_t)(count-done);if(n>sizeof(buf))n=sizeof(buf);int64_t r=dnl_vfs_read(process_current_pid(),(int)fd,buf,n);if(r<0)return done?(int64_t)done:r;if(!r)break;if(copy_to_user(s,user+done,buf,(size_t)r))return done?(int64_t)done:-14;done+=(uint64_t)r;if((size_t)r<n)break;}return (int64_t)done;}
 static int64_t linux_sys_open(uint64_t up,uint32_t flags,uint32_t mode){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];int r=copy_user_path(s,up,path,sizeof(path));return r?r:dnl_vfs_open(process_current_pid(),path,flags,mode);}
 static int64_t linux_sys_stat(uint64_t up,uint64_t us){dnl_address_space_t *s=process_get_address_space(process_current_pid());char path[256];dnl_linux_stat_t st;int r=copy_user_path(s,up,path,sizeof(path));if(r)return r;r=dnl_vfs_stat(process_current_pid(),path,&st);if(r)return r;return copy_to_user(s,us,&st,sizeof(st))? -14:0;}
-typedef struct { uint64_t current, maximum; } linux_rlimit_t;
+
+#define LINUX_AT_FDCWD (-100)
+static int64_t linux_sys_chmod(uint64_t user_path,uint32_t mode){
+ dnl_address_space_t *space=process_get_address_space(process_current_pid());char path[256];
+ int r=copy_user_path(space,user_path,path,sizeof(path));return r?r:dnl_vfs_chmod(process_current_pid(),path,mode);
+}
+static int64_t linux_sys_fchmod(uint64_t fd,uint32_t mode){
+ return dnl_vfs_fchmod(process_current_pid(),(int)fd,mode);
+}
+static int64_t linux_sys_umask(uint32_t mask){
+ return (int64_t)dnl_vfs_umask(process_current_pid(),mask);
+}
+static int64_t linux_sys_fchmodat(uint64_t dirfd,uint64_t user_path,uint32_t mode,uint32_t flags){
+ dnl_address_space_t *space=process_get_address_space(process_current_pid());char path[256];
+ int r=copy_user_path(space,user_path,path,sizeof(path));if(r)return r;
+ return dnl_vfs_fchmodat(process_current_pid(),(int)dirfd,path,mode,flags);
+}
+static int64_t linux_sys_newfstatat(uint64_t dirfd,uint64_t user_path,uint64_t user_stat,uint32_t flags){
+ dnl_address_space_t *space=process_get_address_space(process_current_pid());if(!space)return -14;
+ char path[256];dnl_linux_stat_t status;int r=copy_user_path(space,user_path,path,sizeof(path));if(r)return r;
+ r=dnl_vfs_statat(process_current_pid(),(int)dirfd,path,flags,&status);if(r)return r;
+ return copy_to_user(space,user_stat,&status,sizeof(status))?-14:0;
+}
+\ntypedef struct { uint64_t current, maximum; } linux_rlimit_t;
 #define LINUX_RLIMIT_NOFILE 7u
 #define DNL_PROCESS_FD_LIMIT 32ull
 
