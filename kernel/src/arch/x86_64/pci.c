@@ -200,6 +200,22 @@ int dnl_pci_bar_decode(const dnl_pci_device_t *device, uint32_t index,
     out->prefetchable = 0;
     out->valid = 0;
 
+    const uint32_t header_kind = device->header_type & 0x7fu;
+    const uint32_t bar_count = header_kind == 0u ? 6u :
+                               header_kind == 1u ? 2u : 0u;
+    if (index >= bar_count)
+        return -1;
+
+    /* A 64-bit BAR consumes the following slot as its upper dword. */
+    for (uint32_t i = 0; i < index; ++i) {
+        const uint32_t previous = device->bars[i];
+        if (!(previous & 1u) && ((previous >> 1) & 3u) == 2u) {
+            if (i + 1u == index)
+                return -1;
+            ++i;
+        }
+    }
+
     const uint32_t raw = device->bars[index];
     if (!raw) {
         out->valid = 1;
@@ -219,14 +235,16 @@ int dnl_pci_bar_decode(const dnl_pci_device_t *device, uint32_t index,
         return -1;
 
     if (memory_type == 2u) {
-        if (index + 1u >= DNL_PCI_BAR_COUNT)
+        if (index + 1u >= bar_count)
             return -1;
         out->type = DNL_PCI_BAR_MEMORY64;
         out->base = ((uint64_t)device->bars[index + 1u] << 32) |
                     (uint64_t)(raw & ~0x0fu);
     } else {
         out->type = DNL_PCI_BAR_MEMORY32;
-        out->base = (uint64_t)(raw & ~0x0fu);
+        out->base = memory_type == 1u
+            ? (uint64_t)(raw & 0x000ffff0u)
+            : (uint64_t)(raw & ~0x0fu);
     }
 
     out->valid = 1;
@@ -239,9 +257,35 @@ static int pci_id_matches(const dnl_pci_device_t *device,
         return 0;
     if (id->device != DNL_PCI_ANY_ID && id->device != device->device_id)
         return 0;
-    if (((device->class_code ^ id->class_code) & id->class_mask) != 0u)
+    const uint32_t class_id =
+        ((uint32_t)device->class_code << 16) |
+        ((uint32_t)device->subclass << 8) |
+        (uint32_t)device->programming_interface;
+    if (((class_id ^ id->class_code) & id->class_mask) != 0u)
         return 0;
     return 1;
+}
+
+static int pci_driver_name_equal(const char *left,
+                                  const char *right) {
+    if (!left || !right)
+        return 0;
+    for (uint32_t i = 0; i < 64u; ++i) {
+        if (left[i] != right[i])
+            return 0;
+        if (!left[i])
+            return 1;
+    }
+    return 0;
+}
+
+static int pci_driver_name_valid(const char *name) {
+    if (!name || !name[0])
+        return 0;
+    for (uint32_t i = 0; i < 64u; ++i)
+        if (!name[i])
+            return i != 0u;
+    return 0;
 }
 
 static int pci_driver_matches(const dnl_pci_driver_t *driver,
@@ -291,14 +335,14 @@ int dnl_pci_bind_all(void) {
 }
 
 int dnl_pci_register_driver(dnl_pci_driver_t *driver) {
-    if (!driver || !driver->name || !driver->name[0] ||
+    if (!driver || !pci_driver_name_valid(driver->name) ||
         !driver->id_table || !driver->id_count || !driver->probe)
         return -1;
 
     const uint64_t flags = dnl_spin_lock_irqsave(&driver_lock);
     for (uint32_t i = 0; i < driver_count; ++i) {
         if (drivers[i] == driver ||
-            (drivers[i] && drivers[i]->name == driver->name)) {
+            (drivers[i] && pci_driver_name_equal(drivers[i]->name, driver->name))) {
             dnl_spin_unlock_irqrestore(&driver_lock, flags);
             return -1;
         }
