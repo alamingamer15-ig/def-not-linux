@@ -25,7 +25,7 @@ as available until its status changes to implemented and its behavior is tested.
 | open | 2 | Opens a path through the RAM VFS. |
 | close | 3 | Closes a process VFS descriptor. |
 | stat | 4 | Gets path metadata using the current RAM VFS stat layout. |
-| fstat | 5 | Gets descriptor metadata. |
+| fstat | 5 | Gets descriptor metadata. |\n| newfstatat | 262 | Supports AT_FDCWD and AT_EMPTY_PATH on descriptors; symlinks are not supported. |
 | access | 21 | Supports F_OK existence checks; R_OK/W_OK/X_OK return EACCES because permission enforcement is not implemented. |
 | lstat | 6 | Same as stat; no symlink support exists yet. |
 | lseek | 8 | Seeks within a VFS descriptor. |
@@ -54,7 +54,7 @@ These are early implementations, not a claim of complete Linux ABI conformance.
 In particular, the console backend is COM1 rather than a complete TTY, and the
 VFS is RAM-only with limited descriptor semantics.
 
-## Remaining catalog entries (31: 30 unimplemented, 1 explicitly unsupported)
+## Remaining catalog entries (30: 29 unimplemented, 1 explicitly unsupported)
 
 | Syscall | Number | Status |
 |---|---:|---|
