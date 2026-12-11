@@ -84,6 +84,12 @@ Linux IRQ-domain or clockevent/clocksource framework.
   sync currently provide ordering fences only. This is not a Linux DMA API port:
   there is no IOMMU, scatter-gather, DMA pool, cache-maintenance abstraction or
   per-device DMA ops.
+- Linux workqueues: a bounded single-worker queue implementation provides
+  `alloc_workqueue`, `create_singlethread_workqueue`, `queue_work`,
+  `schedule_work`, `flush_work`, `flush_workqueue`,
+  `cancel_work_sync` and `destroy_workqueue`. Flags and max_active are
+  currently advisory; there is no delayed-work/timer integration or parallel
+  worker pool.
 - Timer: scheduler-tick based software timers.
 
 ## Required work before broader Linux driver ports
@@ -99,7 +105,8 @@ Linux IRQ-domain or clockevent/clocksource framework.
 4. Expand the initial coherent/direct-map DMA support into per-device DMA ops,
    IOMMU-backed mappings, scatter-gather, DMA pools and platform cache maintenance.
 5. MMIO mapping is now present for assigned memory BARs through a bounded uncached mapping allocator; full resource-tree ownership, overlap arbitration and managed release remain outstanding.
-6. Workqueues, completions, wait queues, timers, tasklets and bottom halves.
+6. Workqueue compatibility is present as a single-worker subset; completions,
+   delayed work, tasklets and bottom halves remain outstanding.
 7. Firmware/device-tree/ACPI resource interfaces.
 8. Networking, block, input, TTY, USB and graphics subsystem contracts.
 9. Exact Linux module ABI, generated built-in symbol CRC database, string/array
