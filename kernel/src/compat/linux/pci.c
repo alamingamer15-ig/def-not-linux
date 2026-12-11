@@ -27,7 +27,7 @@ static struct pci_dev *pci_wrap(dnl_pci_device_t *device) {
                              ((uint32_t)device->subclass << 8) |
                              device->programming_interface;
             uint32_t subsystem = 0;
-            if (device->header_type == 0u &&
+            if ((device->header_type & 0x7fu) == 0u &&
                 dnl_pci_config_read32(device->bus, device->device,
                     device->function, 0x2cu, &subsystem) == 0) {
                 wrapped->subsystem_vendor = (uint16_t)subsystem;
