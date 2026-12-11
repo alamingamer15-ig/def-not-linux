@@ -58,32 +58,68 @@ static const struct pci_device_id *pci_find_id(
     return 0;
 }
 
-static int pci_probe_adapter(dnl_pci_device_t *device) {
+static int pci_probe_adapter_for(uint32_t slot,
+                                 dnl_pci_device_t *device) {
+    if (slot >= LINUX_PCI_MAX_DRIVERS) return -1;
+    struct pci_driver *driver = pci_drivers[slot];
+    if (!driver || !driver->registered) return -1;
     struct pci_dev *wrapped = pci_wrap(device);
     if (!wrapped) return -1;
-    for (uint32_t i = 0; i < LINUX_PCI_MAX_DRIVERS; ++i) {
-        struct pci_driver *driver = pci_drivers[i];
-        if (!driver || !driver->registered) continue;
-        const struct pci_device_id *id = pci_find_id(driver, wrapped);
-        if (id && driver->probe && driver->probe(wrapped, id) == 0)
-            return 0;
-    }
-    return -1;
+    const struct pci_device_id *id = pci_find_id(driver, wrapped);
+    return id && driver->probe ? driver->probe(wrapped, id) : -1;
 }
 
-static void pci_remove_adapter(dnl_pci_device_t *device) {
+static void pci_remove_adapter_for(uint32_t slot,
+                                   dnl_pci_device_t *device) {
+    if (slot >= LINUX_PCI_MAX_DRIVERS) return;
+    struct pci_driver *driver = pci_drivers[slot];
+    if (!driver || !driver->registered ||
+        device->driver != &driver->dnx_driver)
+        return;
     struct pci_dev *wrapped = pci_wrap(device);
-    if (!wrapped) return;
-    for (uint32_t i = 0; i < LINUX_PCI_MAX_DRIVERS; ++i) {
-        struct pci_driver *driver = pci_drivers[i];
-        if (driver && driver->registered && driver->remove &&
-            device->driver == &driver->dnx_driver) {
-            driver->remove(wrapped);
-            wrapped->dev.driver_data = 0;
-            return;
-        }
-    }
+    if (wrapped && driver->remove) driver->remove(wrapped);
+    if (wrapped) wrapped->dev.driver_data = 0;
 }
+
+#define DECLARE_PCI_ADAPTER(index) \
+    static int pci_probe_##index(dnl_pci_device_t *device) { \
+        return pci_probe_adapter_for(index, device); \
+    } \
+    static void pci_remove_##index(dnl_pci_device_t *device) { \
+        pci_remove_adapter_for(index, device); \
+    }
+DECLARE_PCI_ADAPTER(0)
+DECLARE_PCI_ADAPTER(1)
+DECLARE_PCI_ADAPTER(2)
+DECLARE_PCI_ADAPTER(3)
+DECLARE_PCI_ADAPTER(4)
+DECLARE_PCI_ADAPTER(5)
+DECLARE_PCI_ADAPTER(6)
+DECLARE_PCI_ADAPTER(7)
+DECLARE_PCI_ADAPTER(8)
+DECLARE_PCI_ADAPTER(9)
+DECLARE_PCI_ADAPTER(10)
+DECLARE_PCI_ADAPTER(11)
+DECLARE_PCI_ADAPTER(12)
+DECLARE_PCI_ADAPTER(13)
+DECLARE_PCI_ADAPTER(14)
+DECLARE_PCI_ADAPTER(15)
+#undef DECLARE_PCI_ADAPTER
+
+static int (*const pci_probe_adapters[LINUX_PCI_MAX_DRIVERS])(
+    dnl_pci_device_t *) = {
+    pci_probe_0, pci_probe_1, pci_probe_2, pci_probe_3,
+    pci_probe_4, pci_probe_5, pci_probe_6, pci_probe_7,
+    pci_probe_8, pci_probe_9, pci_probe_10, pci_probe_11,
+    pci_probe_12, pci_probe_13, pci_probe_14, pci_probe_15
+};
+static void (*const pci_remove_adapters[LINUX_PCI_MAX_DRIVERS])(
+    dnl_pci_device_t *) = {
+    pci_remove_0, pci_remove_1, pci_remove_2, pci_remove_3,
+    pci_remove_4, pci_remove_5, pci_remove_6, pci_remove_7,
+    pci_remove_8, pci_remove_9, pci_remove_10, pci_remove_11,
+    pci_remove_12, pci_remove_13, pci_remove_14, pci_remove_15
+};
 
 int pci_register_driver(struct pci_driver *driver) {
     if (!driver || !driver->name || !driver->name[0] ||
@@ -122,8 +158,8 @@ int pci_register_driver(struct pci_driver *driver) {
     driver->dnx_driver.name = driver->name;
     driver->dnx_driver.id_table = driver->dnx_ids;
     driver->dnx_driver.id_count = count;
-    driver->dnx_driver.probe = pci_probe_adapter;
-    driver->dnx_driver.remove = pci_remove_adapter;
+    driver->dnx_driver.probe = pci_probe_adapters[slot];
+    driver->dnx_driver.remove = pci_remove_adapters[slot];
     pci_drivers[slot] = driver;
     driver->registered = 1u;
     if (dnl_pci_register_driver(&driver->dnx_driver) != 0) {
