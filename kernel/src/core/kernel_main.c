@@ -14,6 +14,7 @@
 #include "modules/linux_elf64.h"
 #include "modules/kmod.h"
 #include "mm/pmm.h"
+#include "mm/dma.h"
 #include "mm/heap.h"
 #include "mm/vmm.h"
 #include "mm/uaccess.h"
@@ -376,6 +377,29 @@ static void pci_driver_self_test(void) {
         pci_test_remove_count != count)
         kernel_test_halt("PCI: driver remove/unbind failed");
     serial_write("PCI: I/O/64-bit BAR decoding, wildcard matching, probe, binding, remove and unbind passed\n");
+}
+
+static void dma_allocator_self_test(void) {
+    const uint64_t before = pmm_allocated_pages();
+    uint64_t dma_address = 0;
+    const size_t bytes = 6000u;
+    void *buffer = dnl_dma_alloc_coherent(bytes, 8192u, 0xffffffffull,
+                                          &dma_address);
+    if (!buffer || (dma_address & 8191u) ||
+        (uint64_t)(uintptr_t)buffer != dma_address)
+        kernel_test_halt("DMA: aligned allocation failed");
+    volatile uint8_t *data = (volatile uint8_t *)buffer;
+    for (uint32_t i = 0; i < 8192u; ++i)
+        if (data[i] != 0u)
+            kernel_test_halt("DMA: allocation was not zeroed");
+    data[0] = 0xa5u;
+    data[5999] = 0x5au;
+    if (data[0] != 0xa5u || data[5999] != 0x5au)
+        kernel_test_halt("DMA: buffer access failed");
+    if (dnl_dma_free_coherent(buffer, bytes, dma_address) != 0 ||
+        pmm_allocated_pages() != before)
+        kernel_test_halt("DMA: contiguous allocation release failed");
+    serial_write("DMA: contiguous 8 KiB-aligned coherent allocation, mask and release passed\n");
 }
 
 static void kernel_backend_self_test(void) {
@@ -1456,6 +1480,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     if (pmm_free_pages() == 0)
         kernel_test_halt("PMM: no usable physical pages");
     memory_self_test();
+    dma_allocator_self_test();
     kernel_object_self_test();
     kernel_backend_self_test();
     device_self_test();
