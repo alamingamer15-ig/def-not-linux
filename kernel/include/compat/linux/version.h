@@ -10,4 +10,7 @@
 #define DNL_LINUX_COMPAT_RELEASE "7.2.0"
 #define UTS_RELEASE DNL_LINUX_COMPAT_RELEASE
 
+/* Exact module ABI profile currently accepted by the x86-64 loader. */
+#define DNL_LINUX_COMPAT_VERMAGIC "7.2.0 SMP mod_unload x86_64"
+
 #endif
