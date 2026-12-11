@@ -74,7 +74,15 @@ void *dnl_ioremap(uint64_t physical_address, size_t length) {
     for (; mapped < pages; ++mapped) {
         const uint64_t physical = physical_base +
             (uint64_t)mapped * DNL_PAGE_SIZE;
-        if (vmm_map_page((uint64_t)virtual_base +
+        /*
+         * The kernel keeps a low physical identity map. Mark that alias
+         * uncached before creating the high virtual alias, otherwise the same
+         * MMIO page could be simultaneously mapped WB and UC.
+         */
+        if (physical > 0x00007fffffffffffull ||
+            vmm_remap_page(physical, physical,
+                DNL_VM_PRESENT | DNL_VM_WRITABLE | DNL_VM_NOCACHE) != 0 ||
+            vmm_map_page((uint64_t)virtual_base +
                          (uint64_t)mapped * DNL_PAGE_SIZE,
                          physical, DNL_VM_PRESENT | DNL_VM_WRITABLE |
                          DNL_VM_NOCACHE) != 0)
