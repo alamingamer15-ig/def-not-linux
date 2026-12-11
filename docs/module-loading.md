@@ -77,8 +77,10 @@ Not implemented yet:
   rejected. This is a strict DNX profile check, not proof of full Linux ABI equivalence.
 - Module signatures, compressed modules, string/array parameters, runtime parameter
 interfaces, and extended ELF section features.
-- Linux driver core, PCI enumeration/binding, IRQ registration, DMA APIs,
-  workqueues, timers, and the broad Linux kernel API surface.
+- Full Linux driver core and binary device-model ABI, complete PCI resource
+  management, IRQ domains/MSI/MSI-X, IOMMU and scatter-gather DMA, workqueues,
+  completions, and the broad Linux kernel API surface. Source-level PCI, MMIO,
+  and coherent/direct DMA compatibility subsets now exist.
 - Automatic module references tied to registered devices and in-flight calls.
 - Safe forced-unload semantics or recovery from a fault inside module code.
 - i686 and AArch64 module loading.
