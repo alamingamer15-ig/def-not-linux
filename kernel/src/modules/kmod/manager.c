@@ -36,6 +36,12 @@
 #define KMOD_PAGE_SIZE 4096u
 #define KMOD_MAX_DEPENDENCIES 16u
 #define KMOD_MAX_NAME 63u
+#define LINUX_MODULE_NAME_LEN 56u
+
+typedef struct __attribute__((packed)) {
+    uint64_t crc;
+    char name[LINUX_MODULE_NAME_LEN];
+} linux_modversion_info_t;
 
 typedef struct __attribute__((packed)) {
     uint32_t name, type;
