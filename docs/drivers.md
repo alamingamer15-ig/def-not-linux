@@ -24,6 +24,17 @@ The first separated in-tree driver is the polling 8250/16550-compatible UART:
 - The x86-64 kernel console and Linux `read(0)` / `write(1,2)` test path use
   the shared driver instead of duplicating COM1 register access.
 
+The second separated in-tree driver is a polling PS/2 keyboard:
+
+- `kernel/src/drivers/input/ps2_keyboard.c`
+- `kernel/include/drivers/input/ps2_keyboard.h`
+- Registers `keyboard0` as an input-class device when an i8042-compatible
+  controller is detected.
+- Translates common set-1 make/break codes, shift and caps-lock state into a
+  bounded character queue. It polls the controller and does not yet use IRQ 1,
+  implement full TTY line discipline, support arbitrary layouts, or handle
+  USB keyboards.
+
 The existing PIC, PIT, and local APIC code remain architecture-specific
 interrupt/timer controller drivers. They are not yet integrated with a general
 Linux IRQ-domain or clockevent/clocksource framework.
