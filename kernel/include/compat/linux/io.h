@@ -4,6 +4,13 @@
 #include <stdint.h>
 #include "mm/ioremap.h"
 
+#ifndef __iomem
+#define __iomem
+#endif
+#ifndef __force
+#define __force
+#endif
+
 static inline void *ioremap(uint64_t physical_address, size_t length) {
     return dnl_ioremap(physical_address, length);
 }
@@ -34,6 +41,24 @@ static inline uint32_t ioread32(const volatile void *address) { return readl(add
 static inline void iowrite8(uint8_t value, volatile void *address) { writeb(value, address); }
 static inline void iowrite16(uint16_t value, volatile void *address) { writew(value, address); }
 static inline void iowrite32(uint32_t value, volatile void *address) { writel(value, address); }
+static inline void memcpy_fromio(void *destination,
+                                  const volatile void __iomem *source,
+                                  size_t count) {
+    uint8_t *out = (uint8_t *)destination;
+    const volatile uint8_t *in = (const volatile uint8_t *)source;
+    for (size_t i = 0; i < count; ++i) out[i] = in[i];
+}
+static inline void memcpy_toio(volatile void __iomem *destination,
+                               const void *source, size_t count) {
+    volatile uint8_t *out = (volatile uint8_t *)destination;
+    const uint8_t *in = (const uint8_t *)source;
+    for (size_t i = 0; i < count; ++i) out[i] = in[i];
+}
+static inline void memset_io(volatile void __iomem *destination,
+                             int value, size_t count) {
+    volatile uint8_t *out = (volatile uint8_t *)destination;
+    for (size_t i = 0; i < count; ++i) out[i] = (uint8_t)value;
+}
 #define mmiowb() __asm__ volatile("" ::: "memory")
 #define readb_relaxed(address) readb(address)
 #define readw_relaxed(address) readw(address)
