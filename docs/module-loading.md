@@ -40,8 +40,14 @@ The x86-64 syscall layer now exposes:
 - `delete_module(name, flags)`: unloads a module when its reference count is
   zero.
 
-Both loading syscalls currently cap images at 512 KiB, accept only empty module
-parameter strings, and reject unsupported flags. `finit_module` requires a
+Both loading syscalls currently cap images at 512 KiB. Their parameter string is
+copied from userspace with a 256-byte bound and parsed before the module init
+callback. The compatibility header supports scalar `module_param` declarations
+for `bool`, `int`, `uint`, `long`, and `ulong`; values use `name=value` tokens
+separated by spaces or tabs. Unknown names, duplicate assignments, malformed
+values, and out-of-range numbers reject the load. String/array parameters,
+quoted values, runtime sysfs parameter changes, and Linux `kernel_param_ops`
+compatibility are not implemented. `finit_module` still rejects unsupported flags. `finit_module` requires a
 regular VFS file. The current RAM VFS stores at most 4 KiB per file, so its
 file-backed path is limited to that size until larger/disk-backed filesystems
 are available. Userspace `insmod`/`modprobe` commands and automatic dependency
@@ -69,7 +75,8 @@ Not implemented yet:
 - Only the exact declared profile `7.2.0 SMP mod_unload x86_64` is accepted;
   other release, architecture, PREEMPT, and MODVERSIONS vermagic profiles are
   rejected. This is a strict DNX profile check, not proof of full Linux ABI equivalence.
-- Module signatures, compressed modules, and extended ELF section features.
+- Module signatures, compressed modules, string/array parameters, runtime parameter
+interfaces, and extended ELF section features.
 - Linux driver core, PCI enumeration/binding, IRQ registration, DMA APIs,
   workqueues, timers, and the broad Linux kernel API surface.
 - Automatic module references tied to registered devices and in-flight calls.
