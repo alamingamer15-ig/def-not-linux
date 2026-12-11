@@ -41,6 +41,8 @@ Linux IRQ-domain or clockevent/clocksource framework.
 
 ## Existing infrastructure
 
+- x86-64 PCI configuration mechanism #1: scans buses 0..255 and records up to 256 functions, including IDs, class codes, interrupt pins/lines and raw BAR values. It does not size or assign BARs, enable bus mastering, configure bridges, use ACPI MCFG/ECAM, or bind drivers. Configuration access is serialized. This is discovery groundwork, not yet a Linux PCI subsystem.
+
 - Device registry: reference-counted named devices and operation tables.
 - Block I/O: bounded read/write/flush interface, without a hardware bus driver.
 - x86-64 interrupt dispatch: legacy PIC IRQ routing and local-APIC IPIs.
