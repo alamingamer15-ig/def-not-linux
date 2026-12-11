@@ -1,6 +1,7 @@
-# def-not-linux
+# openDNX
 
-Definitely not Linux. See it yourself if you don't believe me.
+openDNX is a Kernel in development :)
+So far I am at syscalls and stuff.
 
 An independent operating-system kernel project.
 
