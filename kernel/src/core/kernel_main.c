@@ -36,6 +36,7 @@
 #include "drivers/input/ps2_keyboard.h"
 #include "compat/linux/interrupt.h"
 #include "compat/linux/spinlock.h"
+#include "compat/linux/workqueue.h"
 #include <stdint.h>
 
 static _Noreturn void kernel_test_halt(const char *reason);
@@ -523,6 +524,25 @@ static void dma_allocator_self_test(void) {
         pmm_allocated_pages() != before)
         kernel_test_halt("DMA: contiguous allocation release failed");
     serial_write("DMA: contiguous coherent allocation, direct mapping, synchronization and release passed\n");
+}
+
+static volatile uint32_t workqueue_test_count;
+static void workqueue_test_callback(struct work_struct *work) {
+    (void)work;
+    __atomic_add_fetch(&workqueue_test_count, 1u, __ATOMIC_SEQ_CST);
+}
+static struct work_struct workqueue_test_item;
+static void linux_workqueue_self_test(void) {
+    if (dnl_workqueue_init() != 0)
+        kernel_test_halt("Linux workqueue: worker initialization failed");
+    workqueue_test_count = 0;
+    dnl_init_work(&workqueue_test_item, workqueue_test_callback);
+    if (!schedule_work(&workqueue_test_item))
+        kernel_test_halt("Linux workqueue: scheduling failed");
+    flush_work(&workqueue_test_item);
+    if (__atomic_load_n(&workqueue_test_count, __ATOMIC_ACQUIRE) != 1u)
+        kernel_test_halt("Linux workqueue: callback/flush failed");
+    serial_write("Linux workqueue: worker scheduling, callback and flush passed\\n");
 }
 
 static void kernel_backend_self_test(void) {
@@ -1643,6 +1663,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     gpu_scheduler_self_test();
     serial_write("[SCHED] creating scheduler self-test tasks\n");
     scheduler_self_test();
+    linux_workqueue_self_test();
 
     serial_write("\ndef-not-linux\n-------------------------\n");
     serial_write("Architecture: x86_64\nLanguage: C + C++23 + Assembly\nBootloader: ");
