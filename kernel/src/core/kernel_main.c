@@ -540,9 +540,21 @@ static void linux_workqueue_self_test(void) {
     if (!schedule_work(&workqueue_test_item))
         kernel_test_halt("Linux workqueue: scheduling failed");
     flush_work(&workqueue_test_item);
-    if (__atomic_load_n(&workqueue_test_count, __ATOMIC_ACQUIRE) != 1u)
-        kernel_test_halt("Linux workqueue: callback/flush failed");
-    serial_write("Linux workqueue: worker scheduling, callback and flush passed\n");
+
+    struct workqueue_struct *test_queue =
+        alloc_workqueue("linux-wq-test", 0u, 1);
+    if (!test_queue)
+        kernel_test_halt("Linux workqueue: private queue creation failed");
+    dnl_init_work(&workqueue_test_item, workqueue_test_callback);
+    if (!queue_work(test_queue, &workqueue_test_item))
+        kernel_test_halt("Linux workqueue: private queue submission failed");
+    flush_workqueue(test_queue);
+    flush_work(&workqueue_test_item);
+    destroy_workqueue(test_queue);
+
+    if (__atomic_load_n(&workqueue_test_count, __ATOMIC_ACQUIRE) != 2u)
+        kernel_test_halt("Linux workqueue: callback/flush/destroy failed");
+    serial_write("Linux workqueue: system/private workers, callback, flush and destroy passed\n");
 }
 
 static void kernel_backend_self_test(void) {
