@@ -1,5 +1,7 @@
 # openDNX
 
+Also openDNX is not a registered trademark of mine. if someone occupies it. This project is not related nor associated with it.
+
 openDNX is a Kernel in development :)
 So far I am at syscalls and stuff.
 
@@ -181,6 +183,10 @@ parity remain future work.
 
 ## Kernel Recovery System (KRS) — planned
 
+"If the ship is going down. I'm not going down with the ship" - Prob* the caption
+
+"If the ship went down. I'm fixing the ship not going down with it" - prob the captain🗣️🔥🔥
+
 The design goal is to keep recoverable failures in userspace or drivers from
 forcing a whole-system shutdown:
 
@@ -254,6 +260,7 @@ Also I like Linux :heart:
 
 I need some Linux seeing this
 
+"Also who tf is Windows. Linux is only what I trust and know" - prob a pre-openDNX user
 
 ### Block devices and partition discovery
 
