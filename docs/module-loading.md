@@ -56,14 +56,16 @@ than being accepted with unresolved references.
 
 Not implemented yet:
 
-- Namespace imports and the older split GPL export tables. The loader recognizes
-  the Linux x86-64 PREL32 `__ksymtab` records, parallel `__kflagstab` GPL-only
-  flags, and relative `__kcrctab` CRC references. Non-empty namespaces and
-  legacy split GPL tables are rejected rather than misinterpreted.
-- Linux basic `__versions` records and extended `__version_ext_names` /
-  `__version_ext_crcs` records are parsed with bounds and CRC checks. The kernel
-  must still register matching CRCs for every imported symbol; current built-in
-  exports have no generated Linux `Module.symvers` CRC database.
+- Linux namespace imports are enforced. PREL32 `__ksymtab` exports retain
+  their namespace, and an importing module must declare the matching
+  `import_ns=` entry in `.modinfo` (emitted by
+  `MODULE_IMPORT_NS(namespace)`). Empty namespaces remain globally visible.
+  The obsolete split GPL export tables are rejected.
+- Linux basic `__versions` records, extended `__version_ext_names` /
+  `__version_ext_crcs` records, and relative `__kcrctab` CRC references are
+  parsed with bounds and CRC checks. The kernel must still register matching
+  CRCs for every imported symbol; current built-in exports have no generated
+  Linux `Module.symvers` CRC database.
 - Only the exact declared profile `7.2.0 SMP mod_unload x86_64` is accepted;
   other release, architecture, PREEMPT, and MODVERSIONS vermagic profiles are
   rejected. This is a strict DNX profile check, not proof of full Linux ABI equivalence.
