@@ -32,6 +32,9 @@ typedef struct {
 
 /* Register a kernel ABI symbol before loading modules. Duplicate names fail. */
 int dnl_kmod_export_symbol(const char *name, uintptr_t address, uint32_t flags);
+/* Register a symbol with its Linux genksyms/Module.symvers CRC. */
+int dnl_kmod_export_symbol_crc(const char *name, uintptr_t address,
+                               uint32_t flags, uint64_t crc);
 
 /* Initialize the manager. Safe to call once during kernel initialization. */
 int dnl_kmod_init(void);

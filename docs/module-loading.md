@@ -55,15 +55,24 @@ than being accepted with unresolved references.
 
 Not implemented yet:
 
-- Linux `__ksymtab` binary compatibility; DNX currently uses its own
+- Linux `__ksymtab` / `__kcrctab` binary compatibility; DNX currently uses its own
   `EXPORT_SYMBOL` / `EXPORT_SYMBOL_GPL` record format.
-- Full Linux `__versions` CRC validation and kernel `vermagic` equivalence.
+- Kernel-side parsing and enforcement of Linux x86-64 `__versions` CRC records is now present. The kernel must still register the matching CRC for every imported symbol; current built-in exports have no generated CRC database, and module-provided `__kcrctab` / `__ksymtab` exports are not yet Linux-compatible.
+- Exact Linux `vermagic`/configuration equivalence is not implemented.
 - Module signatures, compressed modules, and extended ELF section features.
 - Linux driver core, PCI enumeration/binding, IRQ registration, DMA APIs,
   workqueues, timers, and the broad Linux kernel API surface.
 - Automatic module references tied to registered devices and in-flight calls.
 - Safe forced-unload semantics or recovery from a fault inside module code.
 - i686 and AArch64 module loading.
+
+For modules built with `CONFIG_MODVERSIONS`, the loader parses Linux's x86-64
+`__versions` records (64-byte entries: 64-bit CRC plus 56-byte symbol name).
+Every imported symbol must have a non-zero matching CRC registered through
+`dnl_kmod_export_symbol_crc()`; absent or mismatched CRCs reject the module.
+The built-in kernel export table does not yet have generated CRCs, so ordinary
+Linux modules with modversions enabled are expected to be rejected until that
+ABI table is generated from the exact DNX-exported kernel interfaces.
 
 The current version-string check only recognizes a non-empty vermagic string
 beginning with `7.`; it is not proof of Linux 7.2 ABI compatibility. Modules
