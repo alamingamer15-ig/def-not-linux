@@ -31,6 +31,7 @@
 #include "fs/vfs.h"
 #include "drivers/serial/uart16550.h"
 #include "drivers/input/ps2_keyboard.h"
+#include "compat/linux/interrupt.h"
 #include <stdint.h>
 
 static _Noreturn void kernel_test_halt(const char *reason);
@@ -295,6 +296,31 @@ static void device_self_test(void) {
     serial_write("Device management: registration, name/ID lookup, references and removal passed\n");
 }
 
+
+static irqreturn_t irq_registration_test_handler(int irq, void *dev_id) {
+    (void)irq;
+    (void)dev_id;
+    return IRQ_HANDLED;
+}
+static int irq_registration_token_a;
+static int irq_registration_token_b;
+static void irq_registration_self_test(void) {
+    if (request_irq(1u, irq_registration_test_handler, IRQF_SHARED,
+                    "dnl-irq-a", &irq_registration_token_a) != 0 ||
+        request_irq(1u, irq_registration_test_handler, IRQF_SHARED,
+                    "dnl-irq-b", &irq_registration_token_b) != 0 ||
+        request_irq(1u, irq_registration_test_handler, 0,
+                    "dnl-irq-conflict", 0) == 0)
+        kernel_test_halt("IRQ: shared registration rules failed");
+    free_irq(1u, &irq_registration_token_a);
+    free_irq(1u, &irq_registration_token_b);
+    if (request_irq(1u, irq_registration_test_handler, 0,
+                    "dnl-irq-exclusive", 0) != 0)
+        kernel_test_halt("IRQ: exclusive registration failed");
+    synchronize_irq(1u);
+    free_irq(1u, 0);
+    serial_write("Linux IRQ API: shared/exclusive request, free and synchronization passed\n");
+}
 
 static void kernel_backend_self_test(void) {
     dnl_event_t event;
@@ -1375,6 +1401,7 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     interrupts_init();
     serial_write("[IRQ] remapping legacy PIC\n");
     pic_init();
+    irq_registration_self_test();
     serial_write("[IRQ] probing local APIC\n");
     const int apic_ready = lapic_init();
     serial_write("[TIME] configuring PIT clock\n");
