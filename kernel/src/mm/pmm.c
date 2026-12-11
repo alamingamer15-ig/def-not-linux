@@ -234,7 +234,10 @@ uint64_t pmm_alloc_contiguous(uint64_t page_count, uint64_t alignment_pages,
         (alignment_pages & (alignment_pages - 1u)) || !max_address)
         return 0;
 
-    uint64_t limit = (max_address / DNL_PAGE_SIZE) + 1u;
+    /* max_address is inclusive; only fully addressable pages may be used. */
+    uint64_t limit = max_address / DNL_PAGE_SIZE;
+    if ((max_address & (DNL_PAGE_SIZE - 1u)) == DNL_PAGE_SIZE - 1u)
+        ++limit;
     if (limit > DNL_MAX_PHYSICAL_PAGES)
         limit = DNL_MAX_PHYSICAL_PAGES;
     if (page_count >= limit)
