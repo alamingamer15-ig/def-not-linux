@@ -4,6 +4,32 @@
 #include <stdint.h>
 #include "mm/ioremap.h"
 
+static inline uint8_t inb(unsigned long port) {
+    uint8_t value;
+    __asm__ volatile("inb %w1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static inline uint16_t inw(unsigned long port) {
+    uint16_t value;
+    __asm__ volatile("inw %w1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static inline uint32_t inl(unsigned long port) {
+    uint32_t value;
+    __asm__ volatile("inl %w1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+}
+static inline void outb(uint8_t value, unsigned long port) {
+    __asm__ volatile("outb %0, %w1" : : "a"(value), "Nd"(port));
+}
+static inline void outw(uint16_t value, unsigned long port) {
+    __asm__ volatile("outw %0, %w1" : : "a"(value), "Nd"(port));
+}
+static inline void outl(uint32_t value, unsigned long port) {
+    __asm__ volatile("outl %0, %w1" : : "a"(value), "Nd"(port));
+}
+
+
 #ifndef __iomem
 #define __iomem
 #endif
