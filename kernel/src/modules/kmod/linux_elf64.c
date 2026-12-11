@@ -79,13 +79,13 @@ static int section_name_equals(const char *names, size_t names_size,
     const char *name = bounded_string(names, names_size, offset);
     return name && string_equals(name, wanted);
 }
-static void parse_modinfo(const uint8_t *image, const elf64_shdr_t *section,
-                          dnl_linux_module_info_t *info) {
+static int parse_modinfo(const uint8_t *image, const elf64_shdr_t *section,
+                         dnl_linux_module_info_t *info) {
     const char *cursor = (const char *)(image + section->offset);
     size_t remaining = (size_t)section->size;
     while (remaining) {
         size_t length = bounded_length(cursor, remaining);
-        if (length == remaining) return;
+        if (length == remaining) return -1;
         size_t key_length = 0;
         while (key_length < length && cursor[key_length] != '=') ++key_length;
         if (key_length < length) {
@@ -102,11 +102,27 @@ static void parse_modinfo(const uint8_t *image, const elf64_shdr_t *section,
                 copy_field(info->vermagic, sizeof(info->vermagic), value, value_length);
             else if (KEY_IS("depends"))
                 copy_field(info->depends, sizeof(info->depends), value, value_length);
+            else if (KEY_IS("import_ns")) {
+                if (!value_length ||
+                    value_length > DNL_LINUX_MODULE_NAMESPACE_MAX ||
+                    info->import_namespace_count >=
+                        DNL_LINUX_MODULE_MAX_IMPORT_NAMESPACES)
+                    return -1;
+                for (uint8_t i = 0; i < info->import_namespace_count; ++i)
+                    if (string_equals(info->import_namespaces[i], value))
+                        return -1;
+                char *destination =
+                    info->import_namespaces[info->import_namespace_count++];
+                for (size_t i = 0; i < value_length; ++i)
+                    destination[i] = value[i];
+                destination[value_length] = '\0';
+            }
 #undef KEY_IS
         }
         cursor += length + 1u;
         remaining -= length + 1u;
     }
+    return 0;
 }
 
 dnl_kmod_status_t dnl_linux_module_inspect(
@@ -212,7 +228,8 @@ dnl_kmod_status_t dnl_linux_module_inspect(
         ++info->relocation_section_count;
     }
 
-    if (modinfo) parse_modinfo(image, modinfo, info);
+    if (modinfo && parse_modinfo(image, modinfo, info) != 0)
+        return DNL_KMOD_E_METADATA;
     for (uint16_t i = 0; i < eh->shnum; ++i) {
         if (section_name_equals(section_names, section_names_size,
                                 sections[i].name, "__versions") ||
