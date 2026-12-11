@@ -57,7 +57,7 @@ Not implemented yet:
 
 - Linux `__ksymtab` / `__kcrctab` binary compatibility; DNX currently uses its own
   `EXPORT_SYMBOL` / `EXPORT_SYMBOL_GPL` record format.
-- Kernel-side parsing and enforcement of Linux x86-64 `__versions` CRC records is now present. The kernel must still register the matching CRC for every imported symbol; current built-in exports have no generated CRC database, and module-provided `__kcrctab` / `__ksymtab` exports are not yet Linux-compatible.
+- Linux basic `__versions` records and extended `__version_ext_names` / `__version_ext_crcs` records are parsed with bounds and CRC checks. The kernel must still register matching CRCs for every imported symbol; current built-in exports have no generated CRC database, and module-provided `__kcrctab` / `__ksymtab` exports are not yet Linux-compatible.
 - Exact Linux `vermagic`/configuration equivalence is not implemented.
 - Module signatures, compressed modules, and extended ELF section features.
 - Linux driver core, PCI enumeration/binding, IRQ registration, DMA APIs,
@@ -66,9 +66,10 @@ Not implemented yet:
 - Safe forced-unload semantics or recovery from a fault inside module code.
 - i686 and AArch64 module loading.
 
-For modules built with `CONFIG_MODVERSIONS`, the loader parses Linux's x86-64
-`__versions` records (64-byte entries: 64-bit CRC plus 56-byte symbol name).
-Every imported symbol must have a non-zero matching CRC registered through
+For modules built with `CONFIG_MODVERSIONS`, the loader parses Linux basic
+`__versions` records (64-byte entries on x86-64: 64-bit CRC plus 56-byte symbol
+name) and extended `__version_ext_names` / `__version_ext_crcs` records. Every
+imported symbol must have a non-zero matching CRC registered through
 `dnl_kmod_export_symbol_crc()`; absent or mismatched CRCs reject the module.
 The built-in kernel export table does not yet have generated CRCs, so ordinary
 Linux modules with modversions enabled are expected to be rejected until that
