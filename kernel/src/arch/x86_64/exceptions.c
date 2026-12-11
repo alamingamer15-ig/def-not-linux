@@ -1,5 +1,6 @@
 #include "arch/x86_64/interrupts.h"
 #include "mm/vmm.h"
+#include "cpu/local.h"
 #include <stdint.h>
 
 #define COM1 0x3f8
@@ -50,11 +51,27 @@ void exception_dispatch(const dnl_interrupt_frame_t *frame) {
     if (frame && frame->vector == 14u) {
         uint64_t fault_address;
         __asm__ volatile("mov %%cr2, %0" : "=r"(fault_address));
-        if (vmm_handle_page_fault(fault_address, frame->error_code,
-                                  (frame->cs & 3u) == 3u) == 0) {
+        const int fault_result = vmm_handle_page_fault(
+            fault_address, frame->error_code, (frame->cs & 3u) == 3u);
+        if (fault_result == 0) {
             serial_text("Page fault: demand-zero mapping recovered\n");
             return;
         }
+        uintptr_t active_space = 0;
+        uint64_t active_root = 0, cr3 = 0;
+        __asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
+        (void)vmm_debug_current_space(&active_space, &active_root);
+        serial_text("Page fault recovery diagnostic: result ");
+        serial_hex((uint64_t)(int64_t)fault_result);
+        serial_text(" CPU ");
+        serial_hex(cpu_local_current_id());
+        serial_text(" CR3 ");
+        serial_hex(cr3);
+        serial_text(" active_space ");
+        serial_hex(active_space);
+        serial_text(" active_root ");
+        serial_hex(active_root);
+        serial_text("\n");
     }
 
     serial_text("\n*** KERNEL EXCEPTION ***\nVector: ");
