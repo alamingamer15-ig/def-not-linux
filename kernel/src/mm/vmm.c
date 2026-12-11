@@ -506,7 +506,7 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
         !__atomic_load_n(&active_space->root_physical, __ATOMIC_ACQUIRE) ||
         (__atomic_load_n(&active_space->reserved, __ATOMIC_ACQUIRE) & DNL_VM_SPACE_DESTROYING)) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
-        return -1;
+        return -2;
     }
     const dnl_vm_region_t *region = 0;
     for (uint32_t i = 0; i < active_space->region_count; ++i) {
@@ -520,7 +520,7 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
         ((error_code & 0x02u) && !(region->flags & DNL_VM_WRITABLE)) ||
         ((error_code & 0x10u) && !(region->flags & DNL_VM_EXECUTABLE))) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
-        return -1;
+        return -3;
     }
     const uint64_t page_address = address & ~(DNL_PAGE_SIZE - 1u);
     const uint64_t active_root =
@@ -542,13 +542,13 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
             (!(error_code & 0x02u) || writable) &&
             (!(error_code & 0x10u) || executable);
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
-        return permitted ? 0 : -1;
+        return permitted ? 0 : -4;
     }
 
     const uint64_t physical = pmm_alloc_page();
     if (!physical) {
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
-        return -1;
+        return -5;
     }
     zero_page(physical);
     uint64_t map_flags = DNL_VM_PRESENT | DNL_VM_USER | DNL_VM_OWNED;
@@ -558,9 +558,24 @@ int vmm_handle_page_fault(uint64_t address, uint64_t error_code, int from_user) 
                       physical, map_flags, 1) != 0) {
         (void)pmm_free_page(physical);
         dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
-        return -1;
+        return -6;
     }
     dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+    return 0;
+}
+
+int vmm_debug_current_space(uintptr_t *space_pointer,
+                            uint64_t *root_physical) {
+    const uint32_t cpu = cpu_local_current_id();
+    if (cpu >= DNL_MAX_CPUS) return -1;
+    const uint64_t flags = dnl_spin_lock_irqsave(&vmm_lock);
+    dnl_address_space_t *space =
+        __atomic_load_n(&active_spaces[cpu], __ATOMIC_ACQUIRE);
+    if (space_pointer) *space_pointer = (uintptr_t)space;
+    if (root_physical)
+        *root_physical = space
+            ? __atomic_load_n(&space->root_physical, __ATOMIC_ACQUIRE) : 0;
+    dnl_spin_unlock_irqrestore(&vmm_lock, flags);
     return 0;
 }
 
