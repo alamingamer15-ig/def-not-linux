@@ -78,6 +78,10 @@ typedef struct {
     const linux_modversion_info_t *versions;
     uint32_t version_count;
     uint8_t has_modversions;
+    const uint32_t *version_ext_crcs;
+    const char *version_ext_names;
+    uint32_t version_ext_count;
+    uint8_t has_extended_modversions;
     uint32_t section_count;
     uint32_t relocation_count;
     uint32_t dependency_count;
@@ -236,6 +240,19 @@ static int gpl_compatible(const char *license) {
 }
 static int module_version_crc(const module_t *module, const char *name,
                               uint64_t *crc) {
+    if (module->has_extended_modversions) {
+        const char *cursor = module->version_ext_names;
+        for (uint32_t i = 0; i < module->version_ext_count; ++i) {
+            size_t length = text_length(cursor, 4096u);
+            if (!length || length == 4096u) return -1;
+            if (text_equal(cursor, name)) {
+                *crc = module->version_ext_crcs[i];
+                return *crc ? 1 : -1;
+            }
+            cursor += length + 1u;
+        }
+        return -1;
+    }
     if (!module->has_modversions) return 0;
     for (uint32_t i = 0; i < module->version_count; ++i) {
         const linux_modversion_info_t *entry = &module->versions[i];
@@ -676,19 +693,30 @@ static int module_load_image(module_t *module, const void *module_image,
         !range_valid(image_size, shstr->offset, shstr->size))
         return -1;
     const char *section_names = (const char *)(image + shstr->offset);
+    const elf64_section_t *basic_versions = 0;
+    const elf64_section_t *extended_names = 0;
+    const elf64_section_t *extended_crcs = 0;
     for (uint16_t i = 0; i < eh_shnum; ++i) {
         const char *section_name = elf_string(section_names,
             (size_t)shstr->size, sections[i].name);
         if (!section_name) return -1;
-        if (!text_equal(section_name, "__versions")) continue;
-        if (module->has_modversions ||
-            sections[i].type == ELF64_SHT_NOBITS ||
-            sections[i].size % sizeof(linux_modversion_info_t) ||
-            !range_valid(image_size, sections[i].offset, sections[i].size))
+        if (text_equal(section_name, "__versions")) basic_versions = &sections[i];
+        else if (text_equal(section_name, "__version_ext_names"))
+            extended_names = &sections[i];
+        else if (text_equal(section_name, "__version_ext_crcs"))
+            extended_crcs = &sections[i];
+    }
+
+    if (basic_versions && (extended_names || extended_crcs)) return -1;
+    if (basic_versions) {
+        if (basic_versions->type == ELF64_SHT_NOBITS ||
+            basic_versions->size % sizeof(linux_modversion_info_t) ||
+            !range_valid(image_size, basic_versions->offset,
+                         basic_versions->size))
             return -1;
         module->versions = (const linux_modversion_info_t *)
-            (image + sections[i].offset);
-        module->version_count = (uint32_t)(sections[i].size /
+            (image + basic_versions->offset);
+        module->version_count = (uint32_t)(basic_versions->size /
             sizeof(linux_modversion_info_t));
         module->has_modversions = 1u;
         for (uint32_t n = 0; n < module->version_count; ++n) {
@@ -701,6 +729,39 @@ static int module_load_image(module_t *module, const void *module_image,
                 if (text_equal(entry->name, module->versions[prior].name))
                     return -1;
         }
+    } else if (extended_names || extended_crcs) {
+        if (!extended_names || !extended_crcs ||
+            extended_names->type == ELF64_SHT_NOBITS ||
+            extended_crcs->type == ELF64_SHT_NOBITS ||
+            extended_crcs->size % sizeof(uint32_t) ||
+            !range_valid(image_size, extended_names->offset,
+                         extended_names->size) ||
+            !range_valid(image_size, extended_crcs->offset,
+                         extended_crcs->size))
+            return -1;
+        module->version_ext_names =
+            (const char *)(image + extended_names->offset);
+        module->version_ext_crcs =
+            (const uint32_t *)(image + extended_crcs->offset);
+        module->version_ext_count =
+            (uint32_t)(extended_crcs->size / sizeof(uint32_t));
+        module->has_extended_modversions = 1u;
+        const char *cursor = module->version_ext_names;
+        size_t remaining = (size_t)extended_names->size;
+        for (uint32_t n = 0; n < module->version_ext_count; ++n) {
+            size_t length = text_length(cursor, remaining);
+            if (!length || length == remaining || !module->version_ext_crcs[n])
+                return -1;
+            for (uint32_t prior = 0; prior < n; ++prior) {
+                const char *prior_name = module->version_ext_names;
+                for (uint32_t p = 0; p < prior; ++p)
+                    prior_name += text_length(prior_name, 4096u) + 1u;
+                if (text_equal(cursor, prior_name)) return -1;
+            }
+            cursor += length + 1u;
+            remaining -= length + 1u;
+        }
+        if (remaining != 0u) return -1;
     }
 
     for (uint16_t i = 0; i < eh_shnum; ++i) {
