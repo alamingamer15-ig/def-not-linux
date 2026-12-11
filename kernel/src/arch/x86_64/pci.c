@@ -391,7 +391,11 @@ int dnl_pci_enable_device(dnl_pci_device_t *device) {
                               device->function, 0x04u, &command) != 0)
         return -1;
     uint16_t enable = command;
-    for (uint32_t i = 0; i < DNL_PCI_BAR_COUNT; ++i) {
+    const uint32_t header_kind = device->header_type & 0x7fu;
+    const uint32_t bar_count = header_kind == 0u ? 6u :
+                               header_kind == 1u ? 2u : 0u;
+    if (!bar_count) return -1;
+    for (uint32_t i = 0; i < bar_count; ++i) {
         dnl_pci_bar_t bar;
         if (dnl_pci_bar_decode(device, i, &bar) != 0)
             return -1;
