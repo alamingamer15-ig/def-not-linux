@@ -37,6 +37,8 @@
 #define KMOD_PAGE_SIZE 4096u
 #define KMOD_MAX_DEPENDENCIES 16u
 #define KMOD_MAX_NAME 63u
+#define KMOD_MAX_NAMESPACES DNL_LINUX_MODULE_MAX_IMPORT_NAMESPACES
+#define KMOD_NAMESPACE_LEN DNL_LINUX_MODULE_NAMESPACE_MAX
 #define LINUX_MODULE_NAME_LEN 56u
 
 typedef struct __attribute__((packed)) {
@@ -84,6 +86,8 @@ typedef struct {
     uint32_t version_ext_count;
     size_t version_ext_names_size;
     uint8_t has_extended_modversions;
+    uint8_t import_namespace_count;
+    char import_namespaces[KMOD_MAX_NAMESPACES][KMOD_NAMESPACE_LEN + 1u];
     uint32_t section_count;
     uint32_t relocation_count;
     uint32_t dependency_count;
@@ -97,6 +101,7 @@ typedef struct {
     uintptr_t address;
     uint32_t flags;
     uint64_t crc;
+    char namespace_name[KMOD_NAMESPACE_LEN + 1u];
     char owner[KMOD_MAX_NAME + 1u]; /* Empty for a kernel-owned export. */
 } exported_symbol_t;
 
@@ -202,7 +207,8 @@ static exported_symbol_t *symbol_find_locked(const char *name) {
     return 0;
 }
 static int symbol_add(const char *name, uintptr_t address, uint32_t flags,
-                       const char *owner, uint64_t crc) {
+                       const char *namespace_name, const char *owner,
+                       uint64_t crc) {
     if (!name || !name[0] || !address ||
         text_length(name, sizeof(exported_symbols[0].name)) >=
             sizeof(exported_symbols[0].name) ||
@@ -219,6 +225,8 @@ static int symbol_add(const char *name, uintptr_t address, uint32_t flags,
     symbol->address = address;
     symbol->flags = flags;
     symbol->crc = crc;
+    text_copy(symbol->namespace_name, sizeof(symbol->namespace_name),
+              namespace_name ? namespace_name : "", KMOD_NAMESPACE_LEN);
     text_copy(symbol->owner, sizeof(symbol->owner), owner ? owner : "",
               KMOD_MAX_NAME);
     unlock_manager(lock);
@@ -226,12 +234,12 @@ static int symbol_add(const char *name, uintptr_t address, uint32_t flags,
 }
 int dnl_kmod_export_symbol(const char *name, uintptr_t address, uint32_t flags) {
     if (!manager_ready) return -1;
-    return symbol_add(name, address, flags, 0, 0);
+    return symbol_add(name, address, flags, "", 0, 0);
 }
 int dnl_kmod_export_symbol_crc(const char *name, uintptr_t address,
                                uint32_t flags, uint64_t crc) {
     if (!manager_ready || !crc) return -1;
-    return symbol_add(name, address, flags, 0, crc);
+    return symbol_add(name, address, flags, "", 0, crc);
 }
 static int gpl_compatible(const char *license) {
     return text_equal(license, "GPL") ||
@@ -269,6 +277,13 @@ static int module_version_crc(const module_t *module, const char *name,
     }
     return -1;
 }
+static int module_imports_namespace(const module_t *module,
+                                    const char *namespace_name) {
+    for (uint8_t i = 0; i < module->import_namespace_count; ++i)
+        if (text_equal(module->import_namespaces[i], namespace_name))
+            return 1;
+    return 0;
+}
 static int module_symbol(module_t *requester, const char *name,
                          uintptr_t *address) {
     char owner[KMOD_MAX_NAME + 1u];
@@ -277,7 +292,10 @@ static int module_symbol(module_t *requester, const char *name,
     if (versioned < 0) return -1;
     uint64_t lock = lock_manager();
     exported_symbol_t *symbol = symbol_find_locked(name);
-    if (!symbol || (versioned && (!symbol->crc ||
+    if (!symbol ||
+        (symbol->namespace_name[0] &&
+         !module_imports_namespace(requester, symbol->namespace_name)) ||
+        (versioned && (!symbol->crc ||
                     symbol->crc != requested_crc)) ||
         ((symbol->flags & DNL_KMOD_SYMBOL_GPL_ONLY) &&
          !gpl_compatible(requester->license))) {
@@ -419,7 +437,7 @@ static int module_exports_register(module_t *module,
                     name_address + name_length, 1u, 0) ||
                 ((const char *)name_address)[name_length] != '\\0' ||
                 symbol_add((const char *)name_address, symbol_address,
-                           flags, module->name, 0) != 0)
+                           flags, "", module->name, 0) != 0)
                 return -1;
         }
     }
@@ -498,13 +516,12 @@ static int module_exports_register(module_t *module,
                 return -1;
             /* Import namespaces are not implemented yet; reject rather than
                silently publishing a namespaced symbol as globally visible. */
-            if (namespace_address) {
-                if (module_read_bounded_string(module, sections,
-                        namespace_address, namespace_name,
-                        sizeof(namespace_name)) != 0 ||
-                    namespace_name[0] != 0)
-                    return -1;
-            }
+            namespace_name[0] = 0;
+            if (namespace_address &&
+                module_read_bounded_string(module, sections,
+                    namespace_address, namespace_name,
+                    sizeof(namespace_name)) != 0)
+                return -1;
             uint64_t symbol_crc = 0;
             if (crc_references) {
                 const uintptr_t crc_address = module_relative_pointer(
@@ -519,7 +536,7 @@ static int module_exports_register(module_t *module,
             if (symbol_add(symbol_name, value,
                            (symbol_flags[n] & 1u)
                                ? DNL_KMOD_SYMBOL_GPL_ONLY : 0u,
-                           module->name, symbol_crc) != 0)
+                           namespace_name, module->name, symbol_crc) != 0)
                 return -1;
         }
     } else if (linux_kflagstab || linux_kcrctab) {
@@ -822,6 +839,11 @@ static int module_load_image(module_t *module, const void *module_image,
               sizeof(info.version) - 1u);
     text_copy(module->vermagic, sizeof(module->vermagic), info.vermagic,
               sizeof(info.vermagic) - 1u);
+    module->import_namespace_count = info.import_namespace_count;
+    for (uint8_t i = 0; i < info.import_namespace_count; ++i)
+        text_copy(module->import_namespaces[i],
+                  sizeof(module->import_namespaces[i]),
+                  info.import_namespaces[i], KMOD_NAMESPACE_LEN);
     /*
      * Module ABI is configuration-specific. Accept only the exact release,
      * SMP, unload and architecture profile this kernel currently implements.
@@ -1016,7 +1038,7 @@ int dnl_kmod_init(void) {
     manager_ready = 1;
     /* Small, explicit DNX kernel ABI. Linux-only symbols are not fabricated. */
 #define EXPORT_KERNEL_SYMBOL(fn) \
-    (void)symbol_add(#fn, (uintptr_t)(fn), 0, 0, 0)
+    (void)symbol_add(#fn, (uintptr_t)(fn), 0, "", 0, 0)
     EXPORT_KERNEL_SYMBOL(dnl_device_init);
     EXPORT_KERNEL_SYMBOL(dnl_device_register);
     EXPORT_KERNEL_SYMBOL(dnl_device_unregister);
