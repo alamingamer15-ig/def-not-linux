@@ -24,6 +24,10 @@ static inline uint32_t inl(uint16_t port) {
     return value;
 }
 
+static inline void outw(uint16_t port, uint16_t value) {
+    __asm__ volatile("outw %0, %1" : : "a"(value), "Nd"(port));
+}
+
 static int valid_bdf(uint8_t device, uint8_t function) {
     return device < 32u && function < 8u;
 }
@@ -85,11 +89,16 @@ int dnl_pci_config_write16(uint8_t bus, uint8_t device, uint8_t function,
     if (!valid_bdf(device, function) ||
         (offset & 1u) || offset > 254u) return -1;
     const uint64_t flags = dnl_spin_lock_irqsave(&config_lock);
-    const uint8_t aligned = (uint8_t)(offset & 0xfcu);
-    const uint32_t shift = (uint32_t)(offset & 2u) * 8u;
-    uint32_t word = config_read32_unchecked(bus, device, function, aligned);
-    word = (word & ~(0xffffu << shift)) | ((uint32_t)value << shift);
-    config_write32_unchecked(bus, device, function, aligned, word);
+    const uint32_t address = PCI_CONFIG_ENABLE |
+        ((uint32_t)bus << 16) | ((uint32_t)device << 11) |
+        ((uint32_t)function << 8) | ((uint32_t)offset & 0xfcu);
+    outl(PCI_CONFIG_ADDRESS, address);
+    /*
+     * Use a real 16-bit I/O write. A read/modify/write of the containing
+     * dword can accidentally write ones to adjacent write-one-to-clear
+     * status bits (notably PCI_STATUS at offset 0x06).
+     */
+    outw((uint16_t)(PCI_CONFIG_DATA + (offset & 2u)), value);
     dnl_spin_unlock_irqrestore(&config_lock, flags);
     return 0;
 }
