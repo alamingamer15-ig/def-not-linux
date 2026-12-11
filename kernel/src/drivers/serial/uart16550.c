@@ -94,22 +94,22 @@ int64_t dnl_uart16550_read(void *buffer, size_t length) {
             return i ? (int64_t)i : -1;
     return (int64_t)length;
 }
-static int device_read(dnl_device_t *device, uint64_t offset,
+static int64_t device_read(dnl_device_t *device, uint64_t offset,
                        void *buffer, uint64_t length) {
     (void)device;
     (void)offset;
     if (length > (uint64_t)INT64_MAX || length > (uint64_t)SIZE_MAX)
         return -1;
-    return (int) dnl_uart16550_read(buffer, (size_t)length);
+    return dnl_uart16550_read(buffer, (size_t)length);
 }
-static int device_write(dnl_device_t *device, uint64_t offset,
+static int64_t device_write(dnl_device_t *device, uint64_t offset,
                         const void *buffer, uint64_t length) {
     (void)device;
     (void)offset;
     if (length > (uint64_t)INT64_MAX || length > (uint64_t)SIZE_MAX)
         return -1;
     const int64_t written = dnl_uart16550_write(buffer, (size_t)length);
-    return written < 0 ? -1 : (int)written;
+    return written;
 }
 static const dnl_device_ops_t uart_device_ops = {
     .read = device_read,
