@@ -11,6 +11,7 @@
 #include "arch/x86_64/apic.h"
 #include "modules/smp.h"
 #include "modules/linux_elf64.h"
+#include "modules/kmod.h"
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "mm/vmm.h"
@@ -1345,6 +1346,11 @@ _Noreturn void kernel_main(const dnl_boot_info_t *info) {
     serial_write("[MM] initializing virtual memory manager\n");
     vmm_init();
     serial_write("[MM] memory managers online\n");
+    if (dnl_kmod_init() != 0)
+        kernel_test_halt("KMOD: module manager initialization failed");
+    if (dnl_kmod_self_test() != 0)
+        kernel_test_halt("KMOD: module arena remap/protection self-test failed");
+    serial_write("[KMOD] module manager, arena remapping and W^X self-test passed\n");
     if (pmm_free_pages() == 0)
         kernel_test_halt("PMM: no usable physical pages");
     memory_self_test();

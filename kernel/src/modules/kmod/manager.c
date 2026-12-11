@@ -1,0 +1,783 @@
+#include "modules/kmod.h"
+#include "mm/pmm.h"
+#include "mm/vmm.h"
+#include "mm/heap.h"
+#include "device/device.h"
+#include "fs/block.h"
+#include "fs/partition.h"
+
+#define ELF64_SHF_WRITE 0x1ull
+#define ELF64_SHF_ALLOC 0x2ull
+#define ELF64_SHF_EXECINSTR 0x4ull
+#define ELF64_SHT_SYMTAB 2u
+#define ELF64_SHT_STRTAB 3u
+#define ELF64_SHT_RELA 4u
+#define ELF64_SHT_NOBITS 8u
+#define ELF64_SHN_UNDEF 0u
+#define ELF64_SHN_ABS 0xfff1u
+#define ELF64_R_SYM(i) ((uint32_t)((i) >> 32))
+#define ELF64_R_TYPE(i) ((uint32_t)(i))
+#define ELF64_ST_BIND(i) ((uint8_t)(i) >> 4)
+#define ELF64_ST_TYPE(i) ((uint8_t)(i) & 0x0fu)
+#define ELF64_STB_LOCAL 0u
+#define ELF64_STB_GLOBAL 1u
+#define ELF64_STB_WEAK 2u
+#define ELF64_STT_SECTION 3u
+#define R_X86_64_NONE 0u
+#define R_X86_64_64 1u
+#define R_X86_64_PC32 2u
+#define R_X86_64_PLT32 4u
+#define R_X86_64_GLOB_DAT 6u
+#define R_X86_64_JUMP_SLOT 7u
+#define R_X86_64_32 10u
+#define R_X86_64_32S 11u
+#define R_X86_64_PC64 24u
+#define KMOD_ARENA_BASE 0x60000000ull
+#define KMOD_PAGE_SIZE 4096u
+#define KMOD_MAX_DEPENDENCIES 16u
+#define KMOD_MAX_NAME 63u
+
+typedef struct __attribute__((packed)) {
+    uint32_t name, type;
+    uint64_t flags, address, offset, size;
+    uint32_t link, info;
+    uint64_t alignment, entry_size;
+} elf64_section_t;
+
+typedef struct __attribute__((packed)) {
+    uint32_t name;
+    uint8_t info, other;
+    uint16_t section_index;
+    uint64_t value, size;
+} elf64_symbol_t;
+
+typedef struct __attribute__((packed)) {
+    uint64_t offset, info;
+    int64_t addend;
+} elf64_rela_t;
+
+typedef struct {
+    uint8_t allocated;
+    uint32_t first_page, page_count;
+    uintptr_t address;
+} loaded_section_t;
+
+typedef struct {
+    uint32_t state;
+    uint32_t references;
+    char name[KMOD_MAX_NAME + 1u];
+    char license[DNL_LINUX_MODULE_LICENSE_MAX + 1u];
+    char version[DNL_LINUX_MODULE_VERSION_MAX + 1u];
+    char vermagic[DNL_LINUX_MODULE_VERMAGIC_MAX + 1u];
+    uint32_t section_count;
+    uint32_t relocation_count;
+    uint32_t dependency_count;
+    char dependencies[KMOD_MAX_DEPENDENCIES][KMOD_MAX_NAME + 1u];
+    loaded_section_t sections[DNL_KMOD_MAX_SECTIONS];
+    void (*exit_function)(void);
+} module_t;
+
+typedef struct {
+    char name[128];
+    uintptr_t address;
+    uint32_t flags;
+} exported_symbol_t;
+
+static module_t modules[DNL_KMOD_MAX_MODULES];
+static exported_symbol_t exported_symbols[DNL_KMOD_MAX_SYMBOLS];
+static uint32_t exported_count;
+static uint8_t arena_used[DNL_KMOD_ARENA_PAGES];
+static uint64_t arena_physical[DNL_KMOD_ARENA_PAGES];
+static volatile uint32_t manager_lock;
+static volatile uint32_t arena_lock_word;
+static uint8_t manager_ready;
+
+static uint64_t lock_manager(void) {
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
+    for (;;) {
+        while (__atomic_load_n(&manager_lock, __ATOMIC_ACQUIRE))
+            __asm__ volatile("pause");
+        __asm__ volatile("cli" ::: "memory");
+        uint32_t expected = 0;
+        if (__atomic_compare_exchange_n(&manager_lock, &expected, 1u, 0,
+                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+            return flags;
+        if (flags & (1ull << 9))
+            __asm__ volatile("sti" ::: "memory");
+    }
+}
+static void unlock_manager(uint64_t flags) {
+    __atomic_store_n(&manager_lock, 0u, __ATOMIC_RELEASE);
+    if (flags & (1ull << 9))
+        __asm__ volatile("sti" ::: "memory");
+}
+static uint64_t lock_arena(void) {
+    uint64_t flags;
+    __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
+    for (;;) {
+        while (__atomic_load_n(&arena_lock_word, __ATOMIC_ACQUIRE))
+            __asm__ volatile("pause");
+        __asm__ volatile("cli" ::: "memory");
+        uint32_t expected = 0;
+        if (__atomic_compare_exchange_n(&arena_lock_word, &expected, 1u, 0,
+                                        __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+            return flags;
+        if (flags & (1ull << 9))
+            __asm__ volatile("sti" ::: "memory");
+    }
+}
+static void unlock_arena(uint64_t flags) {
+    __atomic_store_n(&arena_lock_word, 0u, __ATOMIC_RELEASE);
+    if (flags & (1ull << 9))
+        __asm__ volatile("sti" ::: "memory");
+}
+static size_t text_length(const char *s, size_t max) {
+    size_t n = 0;
+    if (!s) return 0;
+    while (n < max && s[n]) ++n;
+    return n;
+}
+static int text_equal(const char *a, const char *b) {
+    size_t i = 0;
+    if (!a || !b) return 0;
+    while (a[i] && b[i] && a[i] == b[i]) ++i;
+    return a[i] == b[i];
+}
+static void text_copy(char *out, size_t cap, const char *in, size_t max) {
+    size_t n = text_length(in, max);
+    if (n >= cap) n = cap - 1u;
+    for (size_t i = 0; i < n; ++i) out[i] = in[i];
+    out[n] = 0;
+}
+static int range_valid(size_t total, uint64_t offset, uint64_t length) {
+    return offset <= (uint64_t)total && length <= (uint64_t)total - offset;
+}
+static void zero_bytes(void *pointer, size_t length) {
+    uint8_t *p = (uint8_t *)pointer;
+    for (size_t i = 0; i < length; ++i) p[i] = 0;
+}
+static const char *elf_string(const char *table, size_t size, uint32_t offset) {
+    if (!table || offset >= size) return 0;
+    for (size_t i = offset; i < size; ++i)
+        if (!table[i]) return table + offset;
+    return 0;
+}
+static module_t *module_find_locked(const char *name) {
+    for (uint32_t i = 0; i < DNL_KMOD_MAX_MODULES; ++i)
+        if (modules[i].state == DNL_KMOD_STATE_LIVE &&
+            text_equal(modules[i].name, name))
+            return &modules[i];
+    return 0;
+}
+static exported_symbol_t *symbol_find_locked(const char *name) {
+    for (uint32_t i = 0; i < exported_count; ++i)
+        if (text_equal(exported_symbols[i].name, name))
+            return &exported_symbols[i];
+    return 0;
+}
+static int symbol_add(const char *name, uintptr_t address, uint32_t flags) {
+    if (!name || !name[0] || !address ||
+        text_length(name, sizeof(exported_symbols[0].name)) >=
+            sizeof(exported_symbols[0].name) ||
+        (flags & ~DNL_KMOD_SYMBOL_GPL_ONLY))
+        return -1;
+    uint64_t lock = lock_manager();
+    if (symbol_find_locked(name) || exported_count >= DNL_KMOD_MAX_SYMBOLS) {
+        unlock_manager(lock);
+        return -1;
+    }
+    exported_symbol_t *symbol = &exported_symbols[exported_count++];
+    text_copy(symbol->name, sizeof(symbol->name), name,
+              sizeof(symbol->name) - 1u);
+    symbol->address = address;
+    symbol->flags = flags;
+    unlock_manager(lock);
+    return 0;
+}
+int dnl_kmod_export_symbol(const char *name, uintptr_t address, uint32_t flags) {
+    if (!manager_ready) return -1;
+    return symbol_add(name, address, flags);
+}
+static int gpl_compatible(const char *license) {
+    return text_equal(license, "GPL") ||
+           text_equal(license, "GPL v2") ||
+           text_equal(license, "GPL and additional rights") ||
+           text_equal(license, "Dual BSD/GPL") ||
+           text_equal(license, "Dual MIT/GPL");
+}
+static int module_symbol(const char *name, const char *license,
+                         uintptr_t *address) {
+    uint64_t lock = lock_manager();
+    exported_symbol_t *symbol = symbol_find_locked(name);
+    if (!symbol || ((symbol->flags & DNL_KMOD_SYMBOL_GPL_ONLY) &&
+                    !gpl_compatible(license))) {
+        unlock_manager(lock);
+        return -1;
+    }
+    *address = symbol->address;
+    unlock_manager(lock);
+    return 0;
+}
+static int arena_allocate(uint32_t pages, uint64_t alignment,
+                          uint32_t *first_out, uintptr_t *address_out) {
+    if (!pages || pages > DNL_KMOD_ARENA_PAGES ||
+        !alignment || alignment > KMOD_PAGE_SIZE ||
+        (alignment & (alignment - 1u)))
+        return -1;
+    uint64_t arena_flags = lock_arena();
+    uint32_t first_found = DNL_KMOD_ARENA_PAGES;
+    uintptr_t address_found = 0;
+    for (uint32_t first = 0; first <= DNL_KMOD_ARENA_PAGES - pages; ++first) {
+        uintptr_t address = (uintptr_t)(KMOD_ARENA_BASE +
+            (uint64_t)first * KMOD_PAGE_SIZE);
+        if (address & (alignment - 1u)) continue;
+        uint32_t n = 0;
+        while (n < pages && !arena_used[first + n]) ++n;
+        if (n == pages) {
+            first_found = first;
+            address_found = address;
+            for (uint32_t i = 0; i < pages; ++i)
+                arena_used[first + i] = 1u;
+            break;
+        }
+        first += n;
+    }
+    unlock_arena(arena_flags);
+    if (first_found == DNL_KMOD_ARENA_PAGES)
+        return -1;
+
+    uint32_t mapped = 0;
+    for (; mapped < pages; ++mapped) {
+        uint64_t physical = pmm_alloc_page();
+        if (!physical) break;
+        arena_physical[first_found + mapped] = physical;
+        if (vmm_remap_page(address_found + (uint64_t)mapped * KMOD_PAGE_SIZE,
+                         physical, DNL_VM_PRESENT | DNL_VM_WRITABLE) != 0) {
+            (void)pmm_free_page(physical);
+            arena_physical[first_found + mapped] = 0;
+            break;
+        }
+        zero_bytes((void *)(address_found + (uint64_t)mapped * KMOD_PAGE_SIZE),
+                   KMOD_PAGE_SIZE);
+    }
+    if (mapped != pages) {
+        for (uint32_t i = 0; i < mapped; ++i) {
+            (void)vmm_unmap_page(address_found + (uint64_t)i * KMOD_PAGE_SIZE);
+            (void)pmm_free_page(arena_physical[first_found + i]);
+            arena_physical[first_found + i] = 0;
+        }
+        arena_flags = lock_arena();
+        for (uint32_t i = 0; i < pages; ++i)
+            arena_used[first_found + i] = 0;
+        unlock_arena(arena_flags);
+        return -1;
+    }
+    *first_out = first_found;
+    *address_out = address_found;
+    return 0;
+}
+static void arena_release(uint32_t first, uint32_t pages) {
+    if (first >= DNL_KMOD_ARENA_PAGES ||
+        pages > DNL_KMOD_ARENA_PAGES - first)
+        return;
+    for (uint32_t i = 0; i < pages; ++i) {
+        uint32_t slot = first + i;
+        uintptr_t address = (uintptr_t)(KMOD_ARENA_BASE +
+            (uint64_t)slot * KMOD_PAGE_SIZE);
+        uint64_t physical = arena_physical[slot];
+        if (arena_used[slot]) {
+            (void)vmm_unmap_page(address);
+            if (physical) (void)pmm_free_page(physical);
+            arena_physical[slot] = 0;
+        }
+    }
+    uint64_t arena_flags = lock_arena();
+    for (uint32_t i = 0; i < pages; ++i)
+        arena_used[first + i] = 0;
+    unlock_arena(arena_flags);
+}
+static void module_memory_release(module_t *module) {
+    for (uint32_t i = 0; i < module->section_count; ++i) {
+        loaded_section_t *section = &module->sections[i];
+        if (section->allocated)
+            arena_release(section->first_page, section->page_count);
+        zero_bytes(section, sizeof(*section));
+    }
+}
+static int module_add_dependency(module_t *module, const char *name,
+                                 size_t length) {
+    if (!length || length > KMOD_MAX_NAME ||
+        module->dependency_count >= KMOD_MAX_DEPENDENCIES)
+        return -1;
+    char dependency[KMOD_MAX_NAME + 1u];
+    for (size_t i = 0; i < length; ++i)
+        dependency[i] = name[i];
+    dependency[length] = 0;
+    for (uint32_t i = 0; i < module->dependency_count; ++i)
+        if (text_equal(module->dependencies[i], dependency))
+            return 0;
+    if (dnl_kmod_get(dependency) != 0)
+        return -1;
+    text_copy(module->dependencies[module->dependency_count++],
+              sizeof(module->dependencies[0]), dependency,
+              sizeof(dependency) - 1u);
+    return 0;
+}
+static void module_dependencies_release(module_t *module) {
+    while (module->dependency_count) {
+        --module->dependency_count;
+        (void)dnl_kmod_put(module->dependencies[module->dependency_count]);
+    }
+}
+static int parse_dependencies(module_t *module, const char *depends) {
+    if (!depends || !depends[0]) return 0;
+    size_t length = text_length(depends, DNL_LINUX_MODULE_DEPENDS_MAX + 1u);
+    if (length > DNL_LINUX_MODULE_DEPENDS_MAX) return -1;
+    size_t start = 0;
+    for (size_t i = 0; i <= length; ++i) {
+        if (depends[i] == ',' || depends[i] == 0) {
+            if (i == start || module_add_dependency(module, depends + start,
+                                                    i - start) != 0)
+                return -1;
+            start = i + 1u;
+        }
+    }
+    return 0;
+}
+static int resolve_module_symbol(module_t *module,
+                                 const elf64_symbol_t *symbol,
+                                 const char *strings, size_t strings_size,
+                                 const elf64_section_t *sections,
+                                 const loaded_section_t *loaded,
+                                 uintptr_t *result) {
+    if (symbol->section_index == ELF64_SHN_UNDEF) {
+        const char *name = elf_string(strings, strings_size, symbol->name);
+        if (!name || !name[0]) return -1;
+        if (module_symbol(name, module->license, result) == 0)
+            return 0;
+        if (ELF64_ST_BIND(symbol->info) == ELF64_STB_WEAK) {
+            *result = 0;
+            return 0;
+        }
+        return -1;
+    }
+    if (symbol->section_index == ELF64_SHN_ABS) {
+        *result = (uintptr_t)symbol->value;
+        return 0;
+    }
+    if (symbol->section_index >= module->section_count ||
+        !loaded[symbol->section_index].allocated ||
+        symbol->value > sections[symbol->section_index].size)
+        return -1;
+    *result = loaded[symbol->section_index].address +
+              (uintptr_t)symbol->value;
+    return 0;
+}
+static int apply_relocations(module_t *module, const uint8_t *image,
+                             size_t image_size,
+                             const elf64_section_t *sections,
+                             const loaded_section_t *loaded,
+                             uint16_t section_count, uint32_t symtab_index) {
+    const elf64_section_t *symtab = &sections[symtab_index];
+    const elf64_section_t *strtab = &sections[symtab->link];
+    const char *strings = (const char *)(image + strtab->offset);
+    const size_t strings_size = (size_t)strtab->size;
+    const elf64_symbol_t *symbols =
+        (const elf64_symbol_t *)(image + symtab->offset);
+    const uint64_t symbol_count = symtab->size / sizeof(elf64_symbol_t);
+    for (uint16_t i = 0; i < section_count; ++i) {
+        const elf64_section_t *relsec = &sections[i];
+        if (relsec->type != ELF64_SHT_RELA) continue;
+        if (relsec->info >= section_count ||
+            relsec->link != symtab_index ||
+            !loaded[relsec->info].allocated ||
+            relsec->entry_size != sizeof(elf64_rela_t) ||
+            relsec->size % sizeof(elf64_rela_t) ||
+            !range_valid(image_size, relsec->offset, relsec->size))
+            return -1;
+        const elf64_section_t *target = &sections[relsec->info];
+        const elf64_rela_t *relas =
+            (const elf64_rela_t *)(image + relsec->offset);
+        const uint64_t count = relsec->size / sizeof(*relas);
+        for (uint64_t n = 0; n < count; ++n) {
+            const uint32_t type = ELF64_R_TYPE(relas[n].info);
+            const uint32_t symbol_index = ELF64_R_SYM(relas[n].info);
+            if (type == R_X86_64_NONE) continue;
+            if (symbol_index >= symbol_count) return -1;
+            uint32_t width = (type == R_X86_64_64 ||
+                              type == R_X86_64_PC64 ||
+                              type == R_X86_64_GLOB_DAT ||
+                              type == R_X86_64_JUMP_SLOT) ? 8u :
+                             (type == R_X86_64_PC32 ||
+                              type == R_X86_64_PLT32 ||
+                              type == R_X86_64_32 ||
+                              type == R_X86_64_32S) ? 4u : 0u;
+            if (!width || relas[n].offset > target->size ||
+                width > target->size - relas[n].offset)
+                return -1;
+            uintptr_t symbol_address = 0;
+            if (resolve_module_symbol(module, &symbols[symbol_index],
+                    strings, strings_size, sections, loaded,
+                    &symbol_address) != 0)
+                return -1;
+            const uint64_t place = loaded[relsec->info].address +
+                                   (uintptr_t)relas[n].offset;
+            const int64_t addend = relas[n].addend;
+            uint8_t *where = (uint8_t *)(uintptr_t)place;
+            const uint64_t value = (uint64_t)symbol_address +
+                                   (uint64_t)addend;
+            if (type == R_X86_64_64 || type == R_X86_64_GLOB_DAT ||
+                type == R_X86_64_JUMP_SLOT) {
+                *(uint64_t *)where = value;
+            } else if (type == R_X86_64_PC64) {
+                *(int64_t *)where = (int64_t)(value - place);
+            } else if (type == R_X86_64_PC32 || type == R_X86_64_PLT32) {
+                const int64_t displacement =
+                    (int64_t)(symbol_address + (uintptr_t)addend - place);
+                if (displacement < INT32_MIN || displacement > INT32_MAX)
+                    return -1;
+                *(int32_t *)where = (int32_t)displacement;
+            } else if (type == R_X86_64_32) {
+                if (value > UINT32_MAX) return -1;
+                *(uint32_t *)where = (uint32_t)value;
+            } else if (type == R_X86_64_32S) {
+                const int64_t signed_value = (int64_t)value;
+                if (signed_value < INT32_MIN || signed_value > INT32_MAX)
+                    return -1;
+                *(int32_t *)where = (int32_t)signed_value;
+            }
+            ++module->relocation_count;
+        }
+    }
+    return 0;
+}
+static int protect_module_sections(module_t *module,
+                                   const elf64_section_t *sections) {
+    for (uint32_t i = 0; i < module->section_count; ++i) {
+        loaded_section_t *section = &module->sections[i];
+        if (!section->allocated) continue;
+        const uint64_t flags = sections[i].flags;
+        if ((flags & (ELF64_SHF_WRITE | ELF64_SHF_EXECINSTR)) ==
+            (ELF64_SHF_WRITE | ELF64_SHF_EXECINSTR))
+            return -1;
+        uint64_t vm_flags = DNL_VM_PRESENT;
+        if (flags & ELF64_SHF_WRITE) vm_flags |= DNL_VM_WRITABLE;
+        if (flags & ELF64_SHF_EXECINSTR) vm_flags |= DNL_VM_EXECUTABLE;
+        for (uint32_t p = 0; p < section->page_count; ++p)
+            if (vmm_protect_page(section->address +
+                    (uint64_t)p * KMOD_PAGE_SIZE, vm_flags) != 0)
+                return -1;
+    }
+    return 0;
+}
+static int module_load_image(module_t *module, const void *module_image,
+                             size_t image_size) {
+    dnl_linux_module_info_t info;
+    if (dnl_linux_module_inspect(module_image, image_size, &info) != DNL_KMOD_OK)
+        return -1;
+    const uint8_t *image = (const uint8_t *)module_image;
+    const uint16_t eh_shnum = *(const uint16_t *)(image + 60);
+    const uint64_t shoff = *(const uint64_t *)(image + 40);
+    const elf64_section_t *sections =
+        (const elf64_section_t *)(image + shoff);
+    if (eh_shnum > DNL_KMOD_MAX_SECTIONS ||
+        !range_valid(image_size, shoff,
+                     (uint64_t)eh_shnum * sizeof(elf64_section_t)))
+        return -1;
+
+    uint32_t symtab_index = UINT32_MAX;
+    for (uint16_t i = 0; i < eh_shnum; ++i) {
+        const elf64_section_t *s = &sections[i];
+        if (s->type == ELF64_SHT_SYMTAB) {
+            if (symtab_index != UINT32_MAX) return -1;
+            symtab_index = i;
+        }
+    }
+    if (symtab_index == UINT32_MAX) return -1;
+    const elf64_section_t *symtab = &sections[symtab_index];
+    if (symtab->link >= eh_shnum ||
+        sections[symtab->link].type != ELF64_SHT_STRTAB ||
+        symtab->entry_size != sizeof(elf64_symbol_t) ||
+        symtab->size % sizeof(elf64_symbol_t) ||
+        !range_valid(image_size, symtab->offset, symtab->size) ||
+        !range_valid(image_size, sections[symtab->link].offset,
+                     sections[symtab->link].size))
+        return -1;
+
+    module->section_count = eh_shnum;
+    text_copy(module->name, sizeof(module->name), info.name,
+              sizeof(info.name) - 1u);
+    text_copy(module->license, sizeof(module->license), info.license,
+              sizeof(info.license) - 1u);
+    text_copy(module->version, sizeof(module->version), info.version,
+              sizeof(info.version) - 1u);
+    text_copy(module->vermagic, sizeof(module->vermagic), info.vermagic,
+              sizeof(info.vermagic) - 1u);
+    if (!module->name[0] ||
+        (module->vermagic[0] &&
+         !(module->vermagic[0] == '7' && module->vermagic[1] == '.')))
+        return -1;
+    if (parse_dependencies(module, info.depends) != 0)
+        return -1;
+
+    for (uint16_t i = 0; i < eh_shnum; ++i) {
+        const elf64_section_t *s = &sections[i];
+        if (!(s->flags & ELF64_SHF_ALLOC) || !s->size) continue;
+        if (s->alignment > KMOD_PAGE_SIZE ||
+            (s->alignment && (s->alignment & (s->alignment - 1u))) ||
+            s->size > (uint64_t)DNL_KMOD_ARENA_PAGES * KMOD_PAGE_SIZE)
+            return -1;
+        uint64_t align = s->alignment ? s->alignment : 1u;
+        uint32_t pages = (uint32_t)((s->size + KMOD_PAGE_SIZE - 1u) /
+                                    KMOD_PAGE_SIZE);
+        uint32_t first = 0;
+        uintptr_t address = 0;
+        if (arena_allocate(pages, align, &first, &address) != 0)
+            return -1;
+        module->sections[i].allocated = 1;
+        module->sections[i].first_page = first;
+        module->sections[i].page_count = pages;
+        module->sections[i].address = address;
+        if (s->type != ELF64_SHT_NOBITS) {
+            if (!range_valid(image_size, s->offset, s->size))
+                return -1;
+            const uint8_t *src = image + s->offset;
+            uint8_t *dst = (uint8_t *)address;
+            for (uint64_t n = 0; n < s->size; ++n) dst[n] = src[n];
+        }
+    }
+    if (apply_relocations(module, image, image_size, sections,
+                          module->sections, eh_shnum, symtab_index) != 0 ||
+        protect_module_sections(module, sections) != 0)
+        return -1;
+
+    const elf64_symbol_t *symbols =
+        (const elf64_symbol_t *)(image + symtab->offset);
+    const uint64_t symbol_count = symtab->size / sizeof(*symbols);
+    const elf64_section_t *strings_section = &sections[symtab->link];
+    const char *strings = (const char *)(image + strings_section->offset);
+    for (uint64_t i = 0; i < symbol_count; ++i) {
+        const elf64_symbol_t *symbol = &symbols[i];
+        if (ELF64_ST_BIND(symbol->info) == ELF64_STB_LOCAL ||
+            symbol->section_index == ELF64_SHN_UNDEF ||
+            symbol->section_index == ELF64_SHN_ABS)
+            continue;
+        const char *name = elf_string(strings, (size_t)strings_section->size,
+                                      symbol->name);
+        if (!name || !name[0] || symbol->section_index >= eh_shnum ||
+            !module->sections[symbol->section_index].allocated)
+            continue;
+        /* Module-to-module exports are intentionally not global yet. */
+    }
+
+    uintptr_t init_address = 0, exit_address = 0;
+    for (uint64_t i = 0; i < symbol_count; ++i) {
+        const elf64_symbol_t *symbol = &symbols[i];
+        const char *name = elf_string(strings, (size_t)strings_section->size,
+                                      symbol->name);
+        if (!name) return -1;
+        if (symbol->section_index == ELF64_SHN_UNDEF) continue;
+        if (text_equal(name, "init_module")) {
+            if (resolve_module_symbol(module, symbol, strings,
+                    (size_t)strings_section->size, sections,
+                    module->sections, &init_address) != 0)
+                return -1;
+        } else if (text_equal(name, "cleanup_module")) {
+            if (resolve_module_symbol(module, symbol, strings,
+                    (size_t)strings_section->size, sections,
+                    module->sections, &exit_address) != 0)
+                return -1;
+        }
+    }
+    if (exit_address)
+        module->exit_function = (void (*)(void))exit_address;
+    if (init_address) {
+        int (*init_function)(void) = (int (*)(void))init_address;
+        if (init_function() != 0)
+            return -1;
+    }
+    return 0;
+}
+
+int dnl_kmod_init(void) {
+    if (manager_ready) return 0;
+    zero_bytes(modules, sizeof(modules));
+    zero_bytes(exported_symbols, sizeof(exported_symbols));
+    zero_bytes(arena_used, sizeof(arena_used));
+    zero_bytes(arena_physical, sizeof(arena_physical));
+    exported_count = 0;
+    pmm_reserve_range(KMOD_ARENA_BASE,
+                      (uint64_t)DNL_KMOD_ARENA_PAGES * KMOD_PAGE_SIZE);
+    manager_ready = 1;
+    /* Small, explicit DNX kernel ABI. Linux-only symbols are not fabricated. */
+#define EXPORT_KERNEL_SYMBOL(fn) \
+    (void)symbol_add(#fn, (uintptr_t)(fn), 0)
+    EXPORT_KERNEL_SYMBOL(dnl_device_init);
+    EXPORT_KERNEL_SYMBOL(dnl_device_register);
+    EXPORT_KERNEL_SYMBOL(dnl_device_unregister);
+    EXPORT_KERNEL_SYMBOL(dnl_device_find_ref);
+    EXPORT_KERNEL_SYMBOL(dnl_device_put);
+    EXPORT_KERNEL_SYMBOL(dnl_device_count);
+    EXPORT_KERNEL_SYMBOL(dnl_block_device_init);
+    EXPORT_KERNEL_SYMBOL(dnl_block_read);
+    EXPORT_KERNEL_SYMBOL(dnl_block_write);
+    EXPORT_KERNEL_SYMBOL(dnl_block_flush);
+    EXPORT_KERNEL_SYMBOL(dnl_partition_scan);
+    EXPORT_KERNEL_SYMBOL(kmalloc);
+    EXPORT_KERNEL_SYMBOL(kcalloc);
+    EXPORT_KERNEL_SYMBOL(kfree);
+    EXPORT_KERNEL_SYMBOL(dnl_kmod_get);
+    EXPORT_KERNEL_SYMBOL(dnl_kmod_put);
+#undef EXPORT_KERNEL_SYMBOL
+    return 0;
+}
+
+int dnl_kmod_self_test(void) {
+    if (!manager_ready) return -1;
+    uint32_t first = 0;
+    uintptr_t address = 0;
+    if (arena_allocate(1u, KMOD_PAGE_SIZE, &first, &address) != 0)
+        return -1;
+    volatile uint64_t *word = (volatile uint64_t *)address;
+    *word = 0x444e584d4f44554cull;
+    int result = vmm_protect_page(address,
+        DNL_VM_PRESENT | DNL_VM_EXECUTABLE);
+    if (result == 0 && *word != 0x444e584d4f44554cull)
+        result = -1;
+    arena_release(first, 1u);
+    if (result == 0 && vmm_translate(address) != 0)
+        result = -1;
+    return result;
+}
+
+int dnl_kmod_load(const void *image, size_t image_size,
+                  char *loaded_name, size_t loaded_name_capacity) {
+    if (!manager_ready || !image || !image_size) return -1;
+    dnl_linux_module_info_t info;
+    if (dnl_linux_module_inspect(image, image_size, &info) != DNL_KMOD_OK ||
+        !info.name[0])
+        return -1;
+
+    uint64_t lock = lock_manager();
+    for (uint32_t i = 0; i < DNL_KMOD_MAX_MODULES; ++i) {
+        if (modules[i].state != DNL_KMOD_STATE_EMPTY &&
+            modules[i].state != DNL_KMOD_STATE_FAILED &&
+            text_equal(modules[i].name, info.name)) {
+            unlock_manager(lock);
+            return -1;
+        }
+    }
+    module_t *module = 0;
+    for (uint32_t i = 0; i < DNL_KMOD_MAX_MODULES; ++i)
+        if (modules[i].state == DNL_KMOD_STATE_EMPTY ||
+            modules[i].state == DNL_KMOD_STATE_FAILED) {
+            module = &modules[i];
+            break;
+        }
+    if (!module) {
+        unlock_manager(lock);
+        return -1;
+    }
+    zero_bytes(module, sizeof(*module));
+    text_copy(module->name, sizeof(module->name), info.name,
+              sizeof(info.name) - 1u);
+    module->state = DNL_KMOD_STATE_LOADING;
+    unlock_manager(lock);
+
+    const int result = module_load_image(module, image, image_size);
+    if (result != 0) {
+        module_memory_release(module);
+        module_dependencies_release(module);
+        lock = lock_manager();
+        zero_bytes(module, sizeof(*module));
+        unlock_manager(lock);
+        return -1;
+    }
+
+    lock = lock_manager();
+    module->state = DNL_KMOD_STATE_LIVE;
+    if (loaded_name && loaded_name_capacity)
+        text_copy(loaded_name, loaded_name_capacity, module->name,
+                  sizeof(module->name) - 1u);
+    unlock_manager(lock);
+    return 0;
+}
+
+int dnl_kmod_unload(const char *name) {
+    if (!manager_ready || !name) return -1;
+    uint64_t lock = lock_manager();
+    module_t *module = module_find_locked(name);
+    if (!module || module->references) {
+        unlock_manager(lock);
+        return -1;
+    }
+    module->state = DNL_KMOD_STATE_GOING;
+    unlock_manager(lock);
+
+    if (module->exit_function)
+        module->exit_function();
+    module_dependencies_release(module);
+    module_memory_release(module);
+
+    lock = lock_manager();
+    zero_bytes(module, sizeof(*module));
+    unlock_manager(lock);
+    return 0;
+}
+int dnl_kmod_get(const char *name) {
+    if (!manager_ready || !name) return -1;
+    uint64_t lock = lock_manager();
+    module_t *module = module_find_locked(name);
+    if (!module || module->references == UINT32_MAX) {
+        unlock_manager(lock);
+        return -1;
+    }
+    ++module->references;
+    unlock_manager(lock);
+    return 0;
+}
+int dnl_kmod_put(const char *name) {
+    if (!manager_ready || !name) return -1;
+    uint64_t lock = lock_manager();
+    module_t *module = module_find_locked(name);
+    if (!module || !module->references) {
+        unlock_manager(lock);
+        return -1;
+    }
+    --module->references;
+    unlock_manager(lock);
+    return 0;
+}
+int dnl_kmod_find(const char *name, dnl_kmod_status_info_t *info) {
+    if (!manager_ready || !name || !info) return -1;
+    uint64_t lock = lock_manager();
+    module_t *module = module_find_locked(name);
+    if (!module) {
+        unlock_manager(lock);
+        return -1;
+    }
+    text_copy(info->name, sizeof(info->name), module->name,
+              sizeof(module->name) - 1u);
+    text_copy(info->license, sizeof(info->license), module->license,
+              sizeof(module->license) - 1u);
+    text_copy(info->version, sizeof(info->version), module->version,
+              sizeof(module->version) - 1u);
+    text_copy(info->vermagic, sizeof(info->vermagic), module->vermagic,
+              sizeof(module->vermagic) - 1u);
+    info->references = module->references;
+    info->section_count = module->section_count;
+    info->relocation_count = module->relocation_count;
+    info->state = module->state;
+    unlock_manager(lock);
+    return 0;
+}
+uint32_t dnl_kmod_count(void) {
+    if (!manager_ready) return 0;
+    uint32_t count = 0;
+    uint64_t lock = lock_manager();
+    for (uint32_t i = 0; i < DNL_KMOD_MAX_MODULES; ++i)
+        if (modules[i].state == DNL_KMOD_STATE_LIVE) ++count;
+    unlock_manager(lock);
+    return count;
+}

@@ -22,25 +22,31 @@ userspace component should not automatically take down the kernel. That
 requires isolation boundaries and recovery paths; it is not a guarantee against
 kernel bugs, compromised kernel code, or hardware failure.
 
-## Linux kernel module compatibility — early groundwork
+## Linux kernel module compatibility
 
-The initial x86_64 Linux module compatibility work targets a Linux 7.2
-compatibility profile. It adds a bounded, read-only ELF64 relocatable-module
-inspector and initial compatibility headers for version and common
-`.modinfo` declarations.
+The x86_64 kernel now has an initial in-kernel ELF64 relocatable-module
+manager. It validates `.ko` images, allocates and maps module sections,
+applies a bounded set of x86-64 RELA relocations, resolves explicitly exported
+DNX kernel symbols, applies section permissions with W^X enforcement, checks
+already-loaded dependencies, and supports module init/exit callbacks,
+references, inspection, and unloading. Linux x86-64 `init_module` (175) and `delete_module` (176)
+syscall wrappers are also present, with a 512 KiB image limit and no module
+parameter support yet.
 
-This is **not loadable `.ko` support yet**. The inspector does not allocate
-module sections, apply relocations, resolve kernel symbols, execute module
-initializers, or unload modules. The compatibility headers are only a small
-starting subset and do not provide the Linux driver core or full kernel API.
-No Linux kernel implementation files have been imported in this initial step.
+This is an early DNX module ABI, **not general Linux driver compatibility**.
+Only symbols explicitly exported by DNX are available to modules. Linux
+drivers importing unavailable Linux kernel APIs are rejected. Linux module
+symbol exports, full `__versions` CRC validation, signatures, the Linux
+driver core, PCI/IRQ/DMA/workqueue APIs, and userspace `insmod`/`modprobe`
+interfaces remain unimplemented. `finit_module` (313) and module capability
+checks are also pending; all current userspace processes still run with UID/GID
+0, so module loading is only appropriate in trusted test environments.
+Module images are kernel-trusted code and
+must not be loaded from untrusted sources.
 
-Remaining work includes safe section mapping and W^X permissions, x86_64
-relocation support, exported-symbol/version handling, module dependency and
-reference management, init/exit execution, and Linux device/driver, PCI, IRQ,
-DMA, memory, and workqueue interfaces. A reported version string is a target
-profile identifier, not proof of ABI compatibility. Drivers must be rejected
-when required interfaces or ABI checks are not implemented.
+The loader is x86_64-only and currently uses a bounded 16 MiB module mapping
+arena. See [docs/module-loading.md](docs/module-loading.md) for supported
+relocations, APIs, compatibility boundaries, and the storage-driver roadmap.
 
 ## Current direction
 

@@ -109,10 +109,34 @@ void vmm_tlb_shootdown_ipi(void) {
 }
 
 static uint64_t *next_table(uint64_t *parent, unsigned index, int create) {
-    const uint64_t entry = parent[index];
+    uint64_t entry = parent[index];
     if (entry & PAGE_PRESENT) {
-        if (entry & PAGE_LARGE)
-            return 0;
+        if (entry & PAGE_LARGE) {
+            if (!create)
+                return 0;
+            /*
+             * Split an existing 2 MiB identity mapping into 4 KiB entries.
+             * This lets the module arena replace individual pages without
+             * disturbing neighboring identity-mapped physical memory.
+             */
+            const uint64_t physical_base =
+                entry & 0x000fffffffe00000ull;
+            const uint64_t inherited_flags = entry &
+                (PAGE_PRESENT | PAGE_WRITABLE | PAGE_USER |
+                 PAGE_NOCACHE | PAGE_NX);
+            const uint64_t table_physical = pmm_alloc_page();
+            if (!table_physical)
+                return 0;
+            zero_page(table_physical);
+            uint64_t *table = (uint64_t *)(uintptr_t)table_physical;
+            for (unsigned i = 0; i < 512; ++i)
+                table[i] = (physical_base +
+                    (uint64_t)i * DNL_PAGE_SIZE) | inherited_flags;
+            parent[index] = table_physical |
+                PAGE_PRESENT | PAGE_WRITABLE |
+                (entry & PAGE_USER);
+            return table;
+        }
         return (uint64_t *)(uintptr_t)(entry & PAGE_MASK);
     }
     if (!create)
@@ -159,14 +183,11 @@ static int walk_page(uint64_t *root, uint64_t address, int create,
     if (!pd)
         return -1;
     walk->pde = &pd[c];
-    if (!(*walk->pde & PAGE_PRESENT)) {
-        if (!create)
-            return -1;
-        if (!next_table(pd, c, 1))
-            return -1;
-    }
+    if (!(*walk->pde & PAGE_PRESENT) && !create)
+        return -1;
 
-    uint64_t *pt = next_table(pd, c, 0);
+    /* create also splits an existing 2 MiB mapping when requested. */
+    uint64_t *pt = next_table(pd, c, create);
     if (!pt)
         return -1;
     walk->pte = &pt[d];
@@ -295,6 +316,36 @@ int vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
     dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
     return result;
 }
+int vmm_remap_page(uint64_t virtual_address, uint64_t physical_address,
+                   uint64_t flags) {
+    if (!root_table || (flags & DNL_VM_USER) ||
+        (virtual_address & 0xfffu) || (physical_address & 0xfffu) ||
+        (physical_address & ~PAGE_MASK) ||
+        (flags & ~(DNL_VM_PRESENT | DNL_VM_WRITABLE |
+                   DNL_VM_NOCACHE | DNL_VM_EXECUTABLE | DNL_VM_OWNED)))
+        return -1;
+    const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
+    page_walk_t walk;
+    if (walk_page(root_table, virtual_address, 1, &walk) != 0) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return -1;
+    }
+    const uint64_t old_entry = *walk.pte;
+    uint64_t entry = (physical_address & PAGE_MASK) | PAGE_PRESENT;
+    if (flags & DNL_VM_WRITABLE) entry |= PAGE_WRITABLE;
+    if (flags & DNL_VM_NOCACHE) entry |= PAGE_NOCACHE;
+    if (flags & DNL_VM_OWNED) entry |= PAGE_OWNED;
+    if (nx_enabled && !(flags & DNL_VM_EXECUTABLE)) entry |= PAGE_NX;
+    *walk.pte = entry;
+    if (tlb_shootdown((uint64_t)(uintptr_t)root_table,
+                      virtual_address, 0) != 0) {
+        *walk.pte = old_entry;
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return -1;
+    }
+    dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+    return 0;
+}
 
 int vmm_unmap_page(uint64_t virtual_address) {
     const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
@@ -319,6 +370,35 @@ int vmm_unmap_page(uint64_t virtual_address) {
     }
     dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
     return 0;
+}
+
+int vmm_protect_page(uint64_t virtual_address, uint64_t flags) {
+    if ((virtual_address & 0xfffu) ||
+        (flags & ~(DNL_VM_PRESENT | DNL_VM_WRITABLE |
+                   DNL_VM_NOCACHE | DNL_VM_EXECUTABLE)) ||
+        !(flags & DNL_VM_PRESENT))
+        return -1;
+    const uint64_t lock_flags = dnl_spin_lock_irqsave(&vmm_lock);
+    page_walk_t walk;
+    if (!root_table ||
+        walk_page(root_table, virtual_address, 0, &walk) != 0 ||
+        !(*walk.pte & PAGE_PRESENT)) {
+        dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+        return -1;
+    }
+    uint64_t entry = *walk.pte;
+    entry &= ~(PAGE_WRITABLE | PAGE_NOCACHE | PAGE_NX);
+    if (flags & DNL_VM_WRITABLE)
+        entry |= PAGE_WRITABLE;
+    if (flags & DNL_VM_NOCACHE)
+        entry |= PAGE_NOCACHE;
+    if (nx_enabled && !(flags & DNL_VM_EXECUTABLE))
+        entry |= PAGE_NX;
+    *walk.pte = entry;
+    const int result = tlb_shootdown((uint64_t)(uintptr_t)root_table,
+                                     virtual_address, 0);
+    dnl_spin_unlock_irqrestore(&vmm_lock, lock_flags);
+    return result;
 }
 
 uint64_t vmm_translate(uint64_t virtual_address) {
