@@ -1,7 +1,7 @@
 #ifndef DNL_COMPAT_LINUX_SPINLOCK_H
 #define DNL_COMPAT_LINUX_SPINLOCK_H
 
-#include <linux/types.h>
+#include "types.h"
 #include "sync/spinlock.h"
 
 typedef dnl_spinlock_t spinlock_t;
