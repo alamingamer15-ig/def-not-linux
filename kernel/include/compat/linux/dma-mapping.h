@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "mm/dma.h"
+#include "compat/linux/device.h"
 
 #ifndef DNL_LINUX_DMA_ADDR_T_DEFINED
 #define DNL_LINUX_DMA_ADDR_T_DEFINED
@@ -12,15 +13,6 @@ typedef uint64_t dma_addr_t;
 #ifndef DNL_LINUX_GFP_T_DEFINED
 #define DNL_LINUX_GFP_T_DEFINED
 typedef unsigned int gfp_t;
-#endif
-
-/* Minimal DMA-facing device description; not the full Linux device model. */
-#ifndef DNL_LINUX_DEVICE_DMA_FIELDS
-#define DNL_LINUX_DEVICE_DMA_FIELDS
-struct device {
-    uint64_t *dma_mask;
-    uint64_t coherent_dma_mask;
-};
 #endif
 
 #define DMA_BIDIRECTIONAL DNL_DMA_BIDIRECTIONAL
