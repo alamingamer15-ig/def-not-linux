@@ -38,16 +38,18 @@ syscall wrappers are also present, with a 512 KiB image limit and no module
 parameter support yet.
 
 This is an early DNX module ABI, **not general Linux driver compatibility**.
-Only symbols explicitly exported by DNX are available to modules. Linux
-drivers importing unavailable Linux kernel APIs are rejected. Linux module
-symbol exports, full `__versions` CRC validation, signatures, the Linux
-driver core, PCI/DMA/workqueue APIs, and advanced IRQ features (IRQ domains,
-threaded IRQs, MSI/MSI-X and affinity), and userspace `insmod`/`modprobe`
-interfaces remain unimplemented. `finit_module` (313) and module capability
-checks are also pending; all current userspace processes still run with UID/GID
-0, so module loading is only appropriate in trusted test environments.
-Module images are kernel-trusted code and
-must not be loaded from untrusted sources.
+Only symbols explicitly exported by DNX are available to modules. The
+compatibility layer has an initial legacy-PIC `request_irq`/`free_irq`/
+`synchronize_irq` subset and basic spinlock wrappers. Full Linux module symbol
+versioning, a generated built-in `Module.symvers` CRC database, module
+signatures, the Linux driver core, PCI, DMA, MMIO resource management,
+workqueues and advanced IRQ features remain unsupported. Userspace
+`insmod`/`modprobe` interfaces are not included. `finit_module` (313) exists,
+but currently accepts only empty parameters and flags 0; the RAM VFS file-size
+limit also constrains module images loaded through it. All current userspace
+processes still run with UID/GID 0, so module loading is only appropriate in
+trusted test environments. Module images are kernel-trusted code and must not
+be loaded from untrusted sources.
 
 The loader is x86_64-only and currently uses a bounded 16 MiB module mapping
 arena. See [docs/module-loading.md](docs/module-loading.md) for supported
