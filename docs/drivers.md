@@ -41,7 +41,10 @@ Linux IRQ-domain or clockevent/clocksource framework.
 
 ## Existing infrastructure
 
-- x86-64 PCI configuration mechanism #1: scans buses 0..255 and records up to 256 functions, including IDs, class codes, interrupt pins/lines and raw BAR values. It does not size or assign BARs, enable bus mastering, configure bridges, use ACPI MCFG/ECAM, or bind drivers. Configuration access is serialized. This is discovery groundwork, not yet a Linux PCI subsystem.
+- x86-64 PCI configuration mechanism #1: scans buses 0..255 and records up to 256 functions, including IDs, class codes, interrupt pins/lines and raw BAR values. Configuration access is serialized.
+- PCI BAR decoding: interprets already-assigned I/O, 32-bit memory and 64-bit memory BAR base addresses and prefetchability. It deliberately does not probe BAR sizes or modify hardware configuration.
+- Initial PCI driver core: fixed-capacity driver registration, vendor/device/class-mask matching, probe, binding lookup and remove/unbind callbacks. Probe/remove callbacks run outside the driver lock. Registration and removal are currently boot-time/single-CPU operations; hotplug, concurrent driver registration, parent-child device topology, managed resources and sysfs are not implemented.
+- PCI limitations remain: no BAR sizing/assignment, bridge enumeration policy, bus mastering setup, ACPI MCFG/ECAM, MSI/MSI-X or DMA integration. No production PCI hardware driver is bound yet.
 
 - Device registry: reference-counted named devices and operation tables.
 - Block I/O: bounded read/write/flush interface, without a hardware bus driver.
@@ -58,10 +61,13 @@ Linux IRQ-domain or clockevent/clocksource framework.
 
 ## Required work before broader Linux driver ports
 
-1. PCI configuration-space access, bus enumeration, resource assignment and
-   managed device binding.
-2. Linux-like driver core: bus/device/driver matching, probe/remove, device
-   references, sysfs-like attributes and hotplug lifecycle.
+1. PCI configuration-space access and bus enumeration are present; read-only
+   decoding of assigned BARs and a fixed-capacity probe/remove driver-binding
+   core are present. BAR sizing/assignment, bridge management, hotplug and
+   managed resources remain outstanding.
+2. Expand the initial PCI driver core into a Linux-like driver core with
+   parent/child topology, device references, devres, sysfs-like attributes,
+   concurrency-safe lifecycle and hotplug.
 3. IRQ descriptors/domains, threaded handlers, MSI/MSI-X and synchronization.
 4. DMA mapping/coherency APIs, IOMMU policy, scatter-gather and DMA pools.
 5. MMIO mapping and resource ownership.
