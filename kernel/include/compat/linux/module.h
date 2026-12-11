@@ -6,9 +6,9 @@
 #include <stdint.h>
 
 /*
- * Initial Linux module metadata compatibility.
- * This header only emits standard .modinfo strings and entry-point names.
- * It is not a replacement for the full Linux <linux/module.h> API.
+ * Initial Linux module source compatibility. Standard .modinfo strings and
+ * entry-point names are emitted, while scalar parameters use a DNX-specific
+ * .dnl_param section. This is not the Linux module binary metadata ABI.
  */
 #define __DNL_JOIN2(a, b) a##b
 #define __DNL_JOIN(a, b) __DNL_JOIN2(a, b)
