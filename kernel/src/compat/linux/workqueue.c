@@ -47,7 +47,7 @@ static void workqueue_worker(void *argument) {
         queue->head = work->next;
         if (!queue->head) queue->tail = 0;
         work->next = 0;
-        work->pending = 0;
+        __atomic_store_n(&work->pending, 0u, __ATOMIC_RELEASE);
         work->running = 1;
         ++queue->active;
         work_func_t function = work->func;
@@ -123,13 +123,22 @@ struct workqueue_struct *create_singlethread_workqueue(const char *name) {
 int queue_work(struct workqueue_struct *queue, struct work_struct *work) {
     if (!queue || !work || !work->func) return 0;
     const uint64_t flags = workqueue_lock(queue);
+    struct workqueue_struct *owner =
+        __atomic_load_n(&work->queue, __ATOMIC_ACQUIRE);
     if (queue->stopping || work->pending ||
-        (work->queue && work->queue != queue)) {
+        (owner && owner != queue)) {
         workqueue_unlock(queue, flags);
         return 0;
     }
-    work->queue = queue;
-    work->pending = 1u;
+    if (!owner) {
+        struct workqueue_struct *expected = 0;
+        if (!__atomic_compare_exchange_n(&work->queue, &expected, queue, 0,
+                __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE) && expected != queue) {
+            workqueue_unlock(queue, flags);
+            return 0;
+        }
+    }
+    __atomic_store_n(&work->pending, 1u, __ATOMIC_RELEASE);
     work->next = 0;
     if (queue->tail) queue->tail->next = work;
     else queue->head = work;
@@ -198,7 +207,7 @@ int cancel_work_sync(struct work_struct *work) {
                 else queue->head = cursor->next;
                 if (queue->tail == cursor) queue->tail = previous;
                 cursor->next = 0;
-                cursor->pending = 0;
+                __atomic_store_n(&cursor->pending, 0u, __ATOMIC_RELEASE);
                 cancelled = 1;
             }
         }
