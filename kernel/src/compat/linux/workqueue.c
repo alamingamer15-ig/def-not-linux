@@ -103,7 +103,7 @@ int dnl_workqueue_init(void) {
 
 struct workqueue_struct *alloc_workqueue(const char *name,
                                          unsigned int flags,
-                                         int max_active) {
+                                         int max_active, ...) {
     (void)flags;
     (void)max_active;
     struct workqueue_struct *queue =
@@ -117,6 +117,9 @@ struct workqueue_struct *alloc_workqueue(const char *name,
 }
 
 struct workqueue_struct *create_singlethread_workqueue(const char *name) {
+    return alloc_workqueue(name, 0u, 1);
+}
+struct workqueue_struct *create_workqueue(const char *name) {
     return alloc_workqueue(name, 0u, 1);
 }
 
@@ -156,12 +159,14 @@ int schedule_work(struct work_struct *work) {
     return queue_work(&system_workqueue, work);
 }
 
-void flush_work(struct work_struct *work) {
-    if (!work) return;
+int flush_work(struct work_struct *work) {
+    if (!work) return 0;
+    int was_busy = 0;
     for (;;) {
         struct workqueue_struct *queue =
             __atomic_load_n(&work->queue, __ATOMIC_ACQUIRE);
-        if (!queue) return;
+        if (!queue) return was_busy;
+        was_busy = 1;
         const uint64_t flags = workqueue_lock(queue);
         if (__atomic_load_n(&work->queue, __ATOMIC_ACQUIRE) != queue) {
             workqueue_unlock(queue, flags);
@@ -171,7 +176,7 @@ void flush_work(struct work_struct *work) {
             !work->running) {
             __atomic_store_n(&work->queue, 0, __ATOMIC_RELEASE);
             workqueue_unlock(queue, flags);
-            return;
+            return was_busy;
         }
         (void)wait_queue_prepare_sleep(&work->waiters);
         workqueue_unlock(queue, flags);
