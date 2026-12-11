@@ -17,6 +17,7 @@ static uint32_t left_shift;
 static uint32_t right_shift;
 static uint32_t caps_lock;
 static uint32_t extended_prefix;
+static uint32_t pause_bytes_remaining;
 static volatile uint32_t keyboard_lock;
 
 static const uint8_t keymap[128] = {
@@ -71,12 +72,17 @@ static void queue_character(uint8_t character) {
     queue_write = next;
 }
 static void translate_scancode(uint8_t scan) {
+    if (pause_bytes_remaining) {
+        --pause_bytes_remaining;
+        return;
+    }
     if (scan == 0xe0u) {
         extended_prefix = 1u;
         return;
     }
     if (scan == 0xe1u) {
-        extended_prefix = 1u;
+        extended_prefix = 0;
+        pause_bytes_remaining = 5u;
         return;
     }
     if (extended_prefix) {
