@@ -43,6 +43,10 @@ int dnl_kmod_self_test(void);
 /* image must point to a complete, resident ELF64 ET_REL image in kernel memory. */
 int dnl_kmod_load(const void *image, size_t image_size,
                   char *loaded_name, size_t loaded_name_capacity);
+/* Bounded name=value parameter string; NULL or empty means no parameters. */
+int dnl_kmod_load_with_params(const void *image, size_t image_size,
+                              const char *parameters,
+                              char *loaded_name, size_t loaded_name_capacity);
 int dnl_kmod_unload(const char *name);
 
 /* Drivers use references to prevent unloading while devices or clients depend on them. */
