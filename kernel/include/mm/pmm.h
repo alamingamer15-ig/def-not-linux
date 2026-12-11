@@ -8,6 +8,8 @@
 
 void pmm_init(const dnl_boot_info_t *info);
 uint64_t pmm_alloc_page(void);
+uint64_t pmm_alloc_contiguous(uint64_t page_count, uint64_t alignment_pages,
+                              uint64_t max_address);
 int pmm_free_page(uint64_t physical_address);
 void pmm_reserve_range(uint64_t base, uint64_t length);
 uint64_t pmm_total_pages(void);
