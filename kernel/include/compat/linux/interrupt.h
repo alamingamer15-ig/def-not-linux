@@ -13,7 +13,7 @@ typedef irqreturn_t (*irq_handler_t)(int irq, void *dev_id);
 
 #define IRQF_SHARED 0x00000080ul
 
-/* Legacy PIC subset only: no threaded IRQs, MSI/MSI-X or trigger modes. */
+/* Legacy PIC subset: threaded handlers use the system workqueue; no MSI/MSI-X. */
 int request_irq(unsigned int irq, irq_handler_t handler,
                 unsigned long flags, const char *name, void *dev_id);
 int request_threaded_irq(unsigned int irq, irq_handler_t handler,
