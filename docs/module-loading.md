@@ -81,10 +81,10 @@ For modules built with `CONFIG_MODVERSIONS`, the loader parses Linux basic
 name) and extended `__version_ext_names` / `__version_ext_crcs` records. Every
 imported symbol must have a non-zero matching CRC registered through
 `dnl_kmod_export_symbol_crc()`; absent or mismatched CRCs reject the module.
-The built-in kernel export table does not yet have generated CRCs, and the
-Linux `__kcrctab` format is not yet decoded. Linux modules with modversions
-enabled are therefore expected to be rejected until a matching CRC table is
-implemented and generated from the exact DNX-exported kernel interfaces.
+The loader decodes module-side Linux `__kcrctab` CRC references. The built-in
+kernel export table does not yet have generated CRCs, so Linux modules with
+modversions enabled cannot import built-in kernel symbols until a matching CRC
+table is generated from the exact DNX-exported kernel interfaces.
 
 Module images execute with kernel privilege. The current CRC parser can check
 module-provided exports, but ordinary imports from the built-in kernel remain
